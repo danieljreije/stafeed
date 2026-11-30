@@ -24,7 +24,52 @@ function feed(sources: AdSource[] = [new FixtureSource()], pageSize = 10) {
   return createFeedHandler({ sources, pageSize });
 }
 
-async function get(
+describe('Feed API', () => {
+  it('should return fixture items with AD labels', async () => {
+    const handler = feed();
+    const response = await handler({ query: {} });
+    expect(response).toHaveStatus(200);
+    const body = await response.json();
+    
+    expect(body.items).toHaveLength(10);
+    expect(body.servesSampleData).toBe(true);
+    expect(body.items.every(item => item.label === 'AD')).toBe(true);
+  });
+
+  it('should handle pagination with nextCursor', async () => {
+    const handler = feed();
+    const firstResponse = await handler({ query: {} });
+    const firstBody = await firstResponse.json();
+    
+    expect(firstBody.nextCursor).toBeDefined();
+    
+    const secondResponse = await handler({ query: { cursor: firstBody.nextCursor } });
+    const secondBody = await secondResponse.json();
+    
+    expect(secondBody.nextCursor).toBeDefined();
+    expect(secondBody.items).toHaveLength(10);
+  });
+
+  it('should return empty when no items are available', async () => {
+    const handler = feed([new inMemorySource([])]);
+    const response = await handler({ query: {} });
+    expect(response).toHaveStatus(200);
+    const body = await response.json();
+    
+    expect(body.items).toHaveLength(0);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it('should handle errors from sources', async () => {
+    const handler = feed([new inMemorySource(null, new Error('Source error'))]);
+    const response = await handler({ query: {} });
+    expect(response).toHaveStatus(500);
+    const body = await response.json();
+    
+    expect(body.error.code).toBe('INTERNAL_ERROR');
+    expect(body.error.message).toBe('Source error');
+  });
+});ion get(
   handler: (request: Request) => Promise<Response>,
   params: Record<string, string>,
 ): Promise<{ status: number; body: FeedBody & ErrorBody; response: Response }> {
