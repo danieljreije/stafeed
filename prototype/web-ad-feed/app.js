@@ -1,0 +1,838 @@
+import { freshCart, lookup, photosOf, search } from './catalog.js';
+import { cleanScores, learn, pick } from './taste.js';
+import { CATEGORIES, COLORS, GENDERS, KINDS, PRICES, SIZES, TIERS, sourcesFor } from './taxonomy.js';
+import { COUNTRIES, countryOf } from './zones.js';
+
+const LABEL = 'UNPAID AD';
+const LABEL_NOTE = 'Nobody paid us for this';
+const PRICE_LIFETIME = 10 * 60 * 1000; // Shopify's limit for keeping a price.
+const SLIDE = 4500;
+const LOOKUP_BATCH = 25;
+const MAX_ASKS = 4; // searches one load may spend looking for ads
+const MIX = 6; // kinds of product the mixed feed lines up at a time
+const MIX_PAGE = 3; // ads the mixed feed takes from one search before moving to another kind
+const MIN_STAY = 6000; // an ad stays at least this long before the feed moves on by itself
+const MAX_STAY = 20000; // and at most this long, however long its video is
+const SKIP = 2000; // leaving sooner than this counts as "not for me"
+const CALM_AFTER = 3500; // controls fade once the Shopper has just been watching this long
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const feed = $('#feed');
+const template = $('#ad');
+const status = $('#status');
+const statusText = $('#status p');
+const retry = $('#retry');
+const clear = $('#clear');
+const toast = $('#toast');
+const modeBar = $('#mode');
+const detailsSheet = $('#details');
+const filtersSheet = $('#filters');
+const cartSheet = $('#cart');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+const compact = new Intl.NumberFormat('en', { notation: 'compact' });
+
+const prefs = readPrefs();
+const cart = freshCart({ ...readSaved('likes'), ...readSaved('cart') }); // 'likes' is the list from before the cart existed
+const cards = new WeakMap(); // ad element to its card
+const kinds = new WeakMap(); // ad element to its kind of product, when it has one
+const judged = new WeakSet(); // ads that already taught a skip or a watch
+let taste = cleanScores(readSaved('taste'), [...KINDS.keys()]);
+let mode = null; // { search } or { like, title } replaces the category feed
+let queue = [];
+let cursors = new Map(); // mixed feed: where each search left off, or null when it ran out
+let liked = null; // the last ad the Shopper put in the cart this visit, for "more like it"
+let seen = new Set();
+let viewing = null; // { ad, since, moved } for the ad on screen; `moved` when the feed left it by itself
+let calmTimer = 0;
+let muted = true;
+let loading = false;
+let active = null;
+let round = 0; // bumped when the feed restarts, so a load still in flight is dropped
+let slideTimer = 0;
+let toastTimer = 0;
+
+// ---------- Feed ----------
+
+function filters() {
+  return {
+    country: prefs.country,
+    local: prefs.local && Boolean(prefs.country),
+    price: PRICES[prefs.price],
+    tiers: prefs.tiers,
+    rating: prefs.rating,
+    proven: prefs.proven,
+    condition: prefs.condition,
+    gender: prefs.gender,
+    colors: prefs.colors,
+    sizes: prefs.cat === 'aa' ? prefs.sizes : [],
+  };
+}
+
+function activeFilters() {
+  const f = filters();
+  return [f.price, f.tiers.length, f.rating, f.proven, f.condition, f.gender, f.colors.length, f.sizes.length].filter(Boolean).length;
+}
+
+// The mixed feed has no category, search or "similar" in force. It is the one that follows taste.
+const mixed = () => !mode && !prefs.cat;
+
+function restart() {
+  round++;
+  loading = false;
+  active = null;
+  viewing = null;
+  clearInterval(slideTimer);
+  for (const ad of $$('.ad', feed)) {
+    watcher.unobserve(ad);
+    ad.remove(); // removing the video element stops and frees its player
+  }
+  queue = mode?.like ? [{ like: mode.like }] : (mode?.search ? [{ query: mode.search }] : sourcesFor(prefs.cat, prefs.sub)).flatMap(videoFirst);
+  cursors = new Map();
+  seen = new Set();
+  feed.scrollTop = 0;
+  showChrome();
+  loadMore();
+}
+
+// Local shops with video are rare (about 1 product in 25), and a feed of photos alone is flat.
+// So in the local feed every search is asked twice: first for its videos, then for its photos.
+// The catalog pads the video answer with shops from elsewhere; it gives no way to tell them apart.
+function videoFirst(source) {
+  return filters().local ? [{ ...source, video: true, limit: MIX_PAGE }, source] : [source];
+}
+
+const cursorKey = (source) => (source.video ? 'video:' : '') + source.query;
+
+// Lines up the next searches for the mixed feed: kinds picked by taste, one search each.
+function refill() {
+  const open = [...KINDS].filter(([, { queries }]) => queries.some((query) => cursors.get(query) !== null));
+  const lined = new Set(); // a favourite kind can be picked twice: give it a different search each time
+  for (const kind of pick(open.map(([kind]) => kind), taste, MIX)) {
+    const { cats, queries } = KINDS.get(kind);
+    const fresh = queries.filter((query) => cursors.get(query) !== null && !lined.has(query));
+    if (!fresh.length) continue;
+    const query = fresh[Math.floor(Math.random() * fresh.length)];
+    lined.add(query);
+    for (const source of videoFirst({ query, cats, kind, limit: MIX_PAGE })) {
+      const cursor = cursors.get(cursorKey(source));
+      if (cursor !== null) queue.push({ ...source, cursor }); // null: that half of the search has run out
+    }
+  }
+  // Half the time, one slot goes to products like the last thing the Shopper put in the cart.
+  if (liked && Math.random() < 0.5) queue.splice(1, 0, { like: liked.id, kind: liked.kind, limit: MIX_PAGE, once: true });
+}
+
+async function loadMore() {
+  if (loading) return;
+  if (!queue.length && mixed()) refill();
+  if (!queue.length) return;
+  const mine = round;
+  loading = true;
+  showStatus('Loading ads', { busy: true });
+  let added = 0;
+  let failed = 0;
+  try {
+    // A page can be all duplicates or unshowable, so keep going until a few ads land.
+    // Capped per load: with narrow filters most pages are empty, and the catalog's rate limit is not published.
+    const wanted = mixed() ? 2 * MIX_PAGE : 3; // the mixed feed draws on a few searches at once, for variety
+    for (let asked = 0; added < wanted && queue.length && asked < MAX_ASKS; asked++) {
+      const source = queue[0];
+      let page;
+      let next;
+      try {
+        ({ cards: page, next } = await search(filters(), source, source.cursor));
+      } catch (error) {
+        // One search failing does not sink the load: it goes to the back for one more try, and the next one runs.
+        if (mine !== round) return;
+        console.warn(error);
+        failed++;
+        queue.shift();
+        if (!source.failed && !source.once) queue.push({ ...source, failed: true });
+        continue;
+      }
+      if (mine !== round) return;
+      queue.shift();
+      if (source.once) { /* a "more like it" slot is one page */ }
+      else if (mixed()) cursors.set(cursorKey(source), next); // the mixed feed re-picks by taste instead of cycling
+      else if (next) queue.push({ ...source, cursor: next });
+      if (!queue.length && mixed()) refill();
+      const perSeller = new Map();
+      for (const card of page) {
+        const count = perSeller.get(card.seller) ?? 0;
+        if (seen.has(card.id) || count >= 2) continue; // two per shop per page keeps the feed varied
+        perSeller.set(card.seller, count + 1);
+        seen.add(card.id);
+        status.before(render(card, source));
+        added++;
+      }
+    }
+    const ads = $$('.ad', feed);
+    const canClear = activeFilters() > 0 || Boolean(mode);
+    if (!added && failed) showStatus("Couldn't load the feed.", { again: 'Retry' });
+    else if (!added && queue.length) showStatus('Not much matches these filters so far.', { again: 'Keep looking', canClear });
+    else if (!ads.length) showStatus('Nothing matches. Try fewer filters or another category.', { canClear });
+    else if (!queue.length) showStatus("You've seen everything here.", { canClear });
+    else status.hidden = true;
+    if (ads.length && ads.length === added) feed.scrollTop = 0; // a reload can bring back the old scroll position
+    if (!active) settle(); // the observer can miss the first ad after a restart
+  } catch (error) {
+    if (mine !== round) return;
+    console.warn(error);
+    showStatus("Couldn't load the feed.", { again: 'Retry' });
+  } finally {
+    if (mine === round) loading = false;
+  }
+}
+
+function showStatus(text, { busy = false, again = '', canClear = false } = {}) {
+  status.hidden = false;
+  status.classList.toggle('idle', !busy);
+  statusText.textContent = text;
+  retry.hidden = !again;
+  retry.textContent = again;
+  clear.hidden = !canClear;
+}
+
+function render(card, source) {
+  const ad = template.content.firstElementChild.cloneNode(true);
+  const video = $('video', ad);
+  cards.set(ad, card);
+  kinds.set(ad, source.kind);
+  ad.dataset.kind = source.kind ?? '';
+  ad.dataset.listing = card.listing;
+  ad.classList.toggle('photos', !card.video);
+  ad.setAttribute('aria-label', `${LABEL}: ${card.title}`);
+  $('.label', ad).textContent = LABEL;
+  $('.note', ad).textContent = LABEL_NOTE;
+  $('.title', ad).textContent = card.title;
+  $('.price', ad).textContent = card.price;
+  $('.was', ad).textContent = card.was;
+  $('.off', ad).textContent = card.off ? `-${card.off}%` : '';
+  setTimeout(() => {
+    for (const part of ['.price', '.was', '.off']) $(part, ad).textContent = '';
+  }, PRICE_LIFETIME);
+  if (card.rating) $('.rating span', ad).textContent = `${card.rating.value.toFixed(1)} (${compact.format(card.rating.count)})`;
+  else $('.rating', ad).remove();
+  $('.visit span', ad).textContent = `Go to ${card.seller}`;
+  $('.visit', ad).setAttribute('href', card.link);
+  $('.visit', ad).onclick = () => signal(source.kind, 'visit');
+  if (card.poster) {
+    if (card.video) video.poster = card.poster;
+    $('.backdrop', ad).src = card.poster;
+  } else {
+    $('.backdrop', ad).remove();
+  }
+
+  const save = $('.save', ad);
+  save.setAttribute('aria-pressed', cart.has(card.listing));
+  save.setAttribute('aria-label', 'Add to cart');
+  const keep = () => {
+    addToCart(card);
+    signal(source.kind, 'cart');
+    liked = { id: card.id, kind: source.kind };
+  };
+  save.onclick = () => {
+    if (cart.has(card.listing)) removeFromCart(card.listing);
+    else keep();
+  };
+  $('.sound', ad).onclick = () => {
+    muted = !muted;
+    showSound();
+  };
+  $('.more', ad).onclick = () => {
+    signal(source.kind, 'details');
+    $('h2', detailsSheet).textContent = card.title;
+    $('.by', detailsSheet).textContent = `Sold by ${card.seller}`;
+    $('.features', detailsSheet).replaceChildren(...card.features.map((text) => Object.assign(document.createElement('li'), { textContent: text })));
+    $('.topic', detailsSheet).textContent = source.query ? `"${source.query}"` : 'products like one you put in your cart or picked';
+    $('.who', detailsSheet).textContent = card.seller;
+    $('.similar', detailsSheet).onclick = () => {
+      signal(source.kind, 'similar');
+      detailsSheet.close();
+      mode = { like: card.id, title: card.title };
+      restart();
+    };
+    $('.share', detailsSheet).onclick = () => share(card);
+    detailsSheet.showModal();
+  };
+
+  // One tap plays or pauses, two taps add to the cart.
+  let tap = 0;
+  $('.stage', ad).onclick = () => {
+    if (tap) {
+      clearTimeout(tap);
+      tap = 0;
+      if (!cart.has(card.listing)) keep();
+      const burst = $('.burst', ad);
+      burst.classList.remove('go');
+      void burst.getBoundingClientRect(); // restart the animation
+      burst.classList.add('go');
+      return;
+    }
+    tap = setTimeout(() => {
+      tap = 0;
+      if (ad.classList.contains('playing')) {
+        pause(ad);
+        ad.classList.add('stopped');
+        screenLock?.release().catch(() => {}); // paused by hand: let the phone sleep as usual
+      } else {
+        play(ad);
+      }
+    }, 230);
+  };
+  video.onplay = () => {
+    if (ad === active) ad.classList.add('playing');
+    else video.pause(); // a play request that finished after the Shopper moved on
+  };
+  video.onpause = () => ad.classList.remove('playing');
+  video.onended = () => {
+    if (moveOn(ad)) return;
+    video.currentTime = 0;
+    video.play().catch(() => {});
+  };
+  video.ontimeupdate = () => {
+    if (video.duration) $('.progress i', ad).style.transform = `scaleX(${video.currentTime / video.duration})`;
+    if (viewing?.ad === ad && Date.now() - viewing.since >= MAX_STAY) moveOn(ad); // long videos don't hold the feed
+  };
+  video.onerror = () => {
+    // A video that will not load becomes a photo ad, so the feed keeps moving instead of sitting on a blank.
+    video.removeAttribute('src');
+    card.video = null;
+    card.images = card.poster ? [card.poster] : [];
+    ad.classList.add('photos');
+    showPhotos(ad);
+    if (ad === active) play(ad);
+  };
+  watcher.observe(ad);
+  return ad;
+}
+
+const watcher = new IntersectionObserver((entries) => {
+  for (const { intersectionRatio, target } of entries) {
+    if (intersectionRatio >= 0.5) activate(target);
+    else if (target === active) deactivate();
+  }
+}, { root: feed, threshold: [0.4, 0.6] });
+
+function activate(ad) {
+  if (ad === active) return;
+  judge();
+  active = ad;
+  viewing = { ad, since: Date.now() };
+  const ads = $$('.ad', feed);
+  const index = ads.indexOf(ad);
+  ads.forEach((other, i) => {
+    if (other !== ad) pause(other);
+    // Only the visible ad and its neighbours hold a player or photos.
+    loadMedia(other, Math.abs(i - index) <= 1);
+  });
+  ad.classList.remove('stopped');
+  showSound();
+  if (!reducedMotion && !document.hidden) play(ad);
+  if (index >= ads.length - 3) loadMore();
+  if (!readSaved('tip')) {
+    writeSaved('tip', true);
+    say('Sit back, or swipe up for the next ad. Double-tap adds it to your cart.', 6000);
+  }
+}
+
+function deactivate() {
+  pause(active);
+  active = null;
+}
+
+// What the ad the Shopper just left teaches: gone at once is "not for me", stayed is a small "more".
+function judge() {
+  if (!viewing || judged.has(viewing.ad)) return;
+  const stay = Date.now() - viewing.since;
+  if (stay >= SKIP && stay < MIN_STAY) return;
+  judged.add(viewing.ad);
+  signal(kinds.get(viewing.ad), stay < SKIP ? 'skip' : 'watched');
+}
+
+function signal(kind, name) {
+  const next = learn(taste, kind, name);
+  if (next === taste) return;
+  taste = next;
+  writeSaved('taste', taste);
+}
+
+// When an ad has played through, the feed moves to the next one by itself. True if it did.
+function moveOn(ad) {
+  const next = ad.nextElementSibling;
+  const stayed = viewing?.ad === ad && Date.now() - viewing.since >= MIN_STAY;
+  if (!prefs.auto || ad !== active || !stayed || document.hidden || $('dialog[open]') || !next?.classList.contains('ad')) return false;
+  if (viewing.leaving) return true; // already on its way
+  viewing.leaving = true;
+  feed.scrollBy({ top: feed.clientHeight, behavior: 'smooth' }); // every ad is exactly one feed tall
+  setTimeout(() => {
+    settle();
+    if (active !== ad) return;
+    // The feed did not move after all: give this ad another turn instead of leaving it finished.
+    viewing.leaving = false;
+    viewing.since = Date.now();
+    if (ad.classList.contains('playing') || ad.classList.contains('stopped')) return;
+    if (cards.get(ad).video) $('video', ad).currentTime = 0;
+    play(ad);
+  }, 1500);
+  return true;
+}
+
+// Starts whichever ad the feed has come to rest on. The observer usually gets there first,
+// but it can lag or miss (after a restart, or a scroll the page made itself), and then nothing would play.
+function settle() {
+  const top = feed.getBoundingClientRect().top;
+  const resting = $$('.ad', feed).find((ad) => Math.abs(ad.getBoundingClientRect().top - top) < 8);
+  if (resting && resting !== active) activate(resting);
+}
+
+function loadMedia(ad, near) {
+  const card = cards.get(ad);
+  const video = $('video', ad);
+  if (card.video) {
+    if (near && !video.hasAttribute('src')) video.src = card.video;
+    if (!near && video.hasAttribute('src')) {
+      video.removeAttribute('src');
+      video.load();
+    }
+    return;
+  }
+  if (!near) return $('.slides', ad).replaceChildren();
+  if (!$('.slides', ad).childElementCount) showPhotos(ad);
+  if (card.asked) return;
+  card.asked = true;
+  // Search sends one photo. Ask for the rest once, so the ad can play as a slideshow.
+  photosOf(card.listing, prefs.country).then((images) => {
+    if (images.length < 2 || !ad.isConnected) return;
+    card.images = images;
+    if ($('.slides', ad).childElementCount) showPhotos(ad);
+    if (ad === active && ad.classList.contains('playing')) play(ad);
+  }).catch(() => {}); // one photo is still an ad
+}
+
+function showPhotos(ad) {
+  const { images } = cards.get(ad);
+  ad.dataset.slide = 0;
+  $('.slides', ad).replaceChildren(...images.map((url, i) => Object.assign(new Image(), { src: url, alt: '', referrerPolicy: 'no-referrer', decoding: 'async', className: i ? '' : 'on' })));
+  $('.segments', ad).replaceChildren(...(images.length > 1 ? images.map(() => document.createElement('i')) : []));
+}
+
+// Photo ads do not keep a phone awake the way video does, so a feed that plays itself asks for the screen to stay on.
+// The browser drops the lock when the page is hidden; play() asks again when it comes back.
+let screenLock = null;
+async function stayAwake() {
+  if (screenLock || !prefs.auto || document.hidden || !navigator.wakeLock) return;
+  try {
+    screenLock = await navigator.wakeLock.request('screen');
+    screenLock.onrelease = () => {
+      screenLock = null;
+    };
+  } catch { /* not allowed (battery saver, insecure page): the phone sleeps as usual */ }
+}
+
+async function play(ad) {
+  stayAwake();
+  ad.classList.remove('stopped');
+  const card = cards.get(ad);
+  if (!card.video) {
+    ad.classList.add('playing');
+    clearInterval(slideTimer);
+    if (card.images.length > 1) showSlide(ad, Number(ad.dataset.slide) || 0);
+    slideTimer = setInterval(() => {
+      const index = ((Number(ad.dataset.slide) || 0) + 1) % card.images.length;
+      if (index === 0 && moveOn(ad)) return; // every photo has been shown
+      if (card.images.length > 1) showSlide(ad, index);
+    }, SLIDE);
+    return;
+  }
+  const video = $('video', ad);
+  try {
+    await video.play();
+  } catch (error) {
+    // Phones can refuse sound on a video the Shopper hasn't tapped.
+    if (error.name !== 'NotAllowedError' || muted || ad !== active) return;
+    muted = true;
+    showSound();
+    video.play().catch(() => {});
+  }
+}
+
+function pause(ad) {
+  if (cards.get(ad).video) $('video', ad).pause();
+  else clearInterval(slideTimer);
+  ad.classList.remove('playing'); // not left to the pause event: unloading a video can skip it
+}
+
+function showSlide(ad, index) {
+  ad.dataset.slide = index;
+  $$('.slides img', ad).forEach((img, i) => img.classList.toggle('on', i === index));
+  $$('.segments i', ad).forEach((bar, i) => {
+    bar.className = i < index ? 'done' : '';
+    if (i === index) {
+      void bar.getBoundingClientRect(); // restart the fill
+      bar.className = 'on';
+    }
+  });
+}
+
+function showSound() {
+  for (const ad of $$('.ad', feed)) {
+    $('video', ad).muted = muted || ad !== active;
+    const sound = $('.sound', ad);
+    $('use', sound).setAttribute('href', muted ? '#i-muted' : '#i-sound');
+    sound.setAttribute('aria-label', muted ? 'Turn sound on' : 'Turn sound off');
+  }
+}
+
+// ---------- Top bar: place and what is showing ----------
+
+function showChrome() {
+  const place = prefs.country ? regionNames.of(prefs.country) : 'Near you';
+  $('#tab-local').textContent = place;
+  $('#tab-local').setAttribute('aria-pressed', prefs.local && Boolean(prefs.country));
+  $('#tab-world').setAttribute('aria-pressed', !(prefs.local && prefs.country));
+  const count = activeFilters() + (prefs.cat ? 1 : 0);
+  $('#filter-count').hidden = !count;
+  $('#filter-count').textContent = count;
+  showCartCount();
+
+  // One line says what the feed is narrowed to, with the way back. The mixed feed shows nothing here.
+  const category = CATEGORIES.find((c) => c.id === prefs.cat);
+  const showing = mode?.like ? `Similar to ${mode.title}`
+    : mode?.search ? `Results for "${mode.search}"`
+      : category ? [category.name, prefs.sub].filter(Boolean).join(', ') : '';
+  modeBar.hidden = !showing;
+  $('span', modeBar).textContent = showing;
+  $('button', modeBar).textContent = mode ? 'Back to the feed' : 'Show everything';
+}
+
+$('#tab-local').onclick = () => {
+  if (!prefs.country) {
+    openFilters();
+    say('Choose where you are first.');
+    return;
+  }
+  setLocal(true);
+};
+$('#tab-world').onclick = () => setLocal(false);
+
+function setLocal(local) {
+  if (prefs.local === local) return;
+  prefs.local = local;
+  writeSaved('prefs', prefs);
+  restart();
+}
+
+$('button', modeBar).onclick = () => {
+  if (mode) mode = null;
+  else Object.assign(prefs, { cat: '', sub: '' });
+  writeSaved('prefs', prefs);
+  restart();
+};
+
+// ---------- Search and filters ----------
+
+let draft = null;
+const groups = [
+  { title: 'Category', key: 'cat', options: CATEGORIES.map((c) => [c.id, c.name]) },
+  { title: 'Type', key: 'sub', options: () => (CATEGORIES.find((c) => c.id === draft.cat)?.subs ?? []).map((sub) => [sub.name, sub.name]), hideIf: (options) => options.length < 2 },
+  { title: 'Price', key: 'price', options: PRICES.map((p, i) => [i, p.name]) },
+  { title: 'Price level', key: 'tiers', many: true, options: TIERS },
+  { title: 'Rating', key: 'rating', options: [[4, '4 stars and up'], [4.5, '4.5 stars and up']] },
+  { title: 'Reviews', key: 'proven', options: [[50, '50 or more'], [500, '500 or more']] },
+  { title: 'Condition', key: 'condition', options: [['new', 'New'], ['secondhand', 'Secondhand']] },
+  { title: 'Made for', key: 'gender', options: GENDERS },
+  { title: 'Color', key: 'colors', many: true, options: COLORS.map(([name, hex]) => [name, name, hex]) },
+  { title: 'Size', key: 'sizes', many: true, options: SIZES.map((s) => [s, s]), hideIf: () => draft.cat !== 'aa' },
+  { title: 'Playback', key: 'auto', options: [[true, 'Move to the next ad by itself']] },
+];
+
+function showGroups() {
+  $('#f-groups').replaceChildren(...groups.flatMap((group) => {
+    const options = typeof group.options === 'function' ? group.options() : group.options;
+    if (group.hideIf?.(options)) return [];
+    const title = Object.assign(document.createElement('h3'), { textContent: group.title });
+    const row = document.createElement('div');
+    row.className = 'group';
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', group.title);
+    for (const [value, label, hex] of options) {
+      const pick = document.createElement('button');
+      pick.type = 'button';
+      pick.className = 'pick';
+      if (hex) pick.append(Object.assign(document.createElement('i'), { style: `background:${hex}` }));
+      pick.append(label);
+      const chosen = group.many ? draft[group.key].includes(value) : draft[group.key] === value;
+      pick.setAttribute('aria-pressed', chosen);
+      pick.onclick = () => {
+        if (group.many) draft[group.key] = chosen ? draft[group.key].filter((v) => v !== value) : [...draft[group.key], value];
+        else if (value === true) draft[group.key] = !chosen; // an on/off choice
+        else draft[group.key] = chosen ? emptyPrefs()[group.key] : value;
+        if (group.key === 'cat') draft.sub = ''; // types belong to one category
+        showGroups();
+      };
+      row.append(pick);
+    }
+    return [title, row];
+  }));
+}
+
+function openFilters() {
+  draft = structuredClone(prefs);
+  $('#f-search').value = mode?.search ?? '';
+  const select = $('#f-country');
+  if (!select.options.length) {
+    const named = COUNTRIES.map((code) => [regionNames.of(code), code]).sort((a, b) => a[0].localeCompare(b[0]));
+    select.append(new Option('Choose a country', ''), ...named.map(([name, code]) => new Option(name, code)));
+  }
+  select.value = prefs.country;
+  showGroups();
+  filtersSheet.showModal();
+}
+
+$('#open-filters').onclick = openFilters;
+$('#f-search').onkeydown = (event) => {
+  if (event.key === 'Enter') $('#f-apply').click();
+};
+$('#f-reset').onclick = () => {
+  Object.assign(draft, emptyPrefs(), kept(draft));
+  $('#f-search').value = '';
+  showGroups();
+};
+$('#f-apply').onclick = () => {
+  const country = $('#f-country').value;
+  const text = $('#f-search').value.trim();
+  // Picking a country for the first time turns the local feed on.
+  Object.assign(prefs, draft, { country, local: country ? (prefs.country ? draft.local : true) : false });
+  mode = text ? { search: text } : mode?.like ? mode : null;
+  writeSaved('prefs', prefs);
+  filtersSheet.close();
+  restart();
+};
+$('#f-forget').onclick = () => {
+  taste = {};
+  liked = null;
+  writeSaved('taste', taste);
+  say('Forgotten. The feed starts fresh.');
+};
+// "Clear" empties the filters, not where the Shopper is, what they browse or how the feed plays.
+const kept = ({ country, local, cat, sub, auto }) => ({ country, local, cat, sub, auto });
+clear.onclick = () => {
+  Object.assign(prefs, emptyPrefs(), kept(prefs));
+  mode = null;
+  writeSaved('prefs', prefs);
+  restart();
+};
+
+// ---------- Cart ----------
+
+function addToCart(card) {
+  cart.set(card.listing, { title: card.title, seller: card.seller, link: card.link, image: card.poster, at: Date.now() });
+  writeCart();
+  showSaved(card.listing);
+  navigator.vibrate?.(12);
+  const badge = $('#cart-count');
+  badge.classList.remove('pop');
+  void badge.getBoundingClientRect();
+  badge.classList.add('pop');
+}
+
+function removeFromCart(id) {
+  cart.delete(id);
+  writeCart();
+  showSaved(id);
+}
+
+function showSaved(id) {
+  for (const ad of $$('.ad', feed)) {
+    if (ad.dataset.listing !== id) continue;
+    $('.save', ad).setAttribute('aria-pressed', cart.has(id));
+    $('.save', ad).setAttribute('aria-label', cart.has(id) ? 'Remove from cart' : 'Add to cart');
+  }
+  showCartCount();
+}
+
+function showCartCount() {
+  $('#cart-count').hidden = !cart.size;
+  $('#cart-count').textContent = cart.size;
+  $('#open-cart').setAttribute('aria-label', `Cart, ${cart.size} ${cart.size === 1 ? 'item' : 'items'}`);
+}
+
+$('#open-cart').onclick = async () => {
+  for (const [id, kept] of freshCart(Object.fromEntries(cart))) cart.set(id, kept); // drop details that passed 24 hours while the page stayed open
+  showCart(new Map(), 'Checking prices and stock');
+  cartSheet.showModal();
+  const ids = [...cart.keys()];
+  if (!ids.length) return showCart(new Map(), '');
+  try {
+    const fresh = new Map();
+    for (let i = 0; i < ids.length; i += LOOKUP_BATCH) {
+      for (const [id, card] of await lookup(ids.slice(i, i + LOOKUP_BATCH), prefs.country)) fresh.set(id, card);
+    }
+    for (const [id, card] of fresh) {
+      if (cart.has(id)) cart.set(id, { title: card.title, seller: card.seller, link: card.link, image: card.poster, at: Date.now() });
+    }
+    writeCart();
+    showCart(fresh, '', true);
+  } catch (error) {
+    console.warn(error);
+    showCart(new Map(), "Couldn't check prices and stock. Open the cart again to retry.");
+  }
+};
+
+// `fresh` holds what Shopify just sent; `checked` means an id missing from it is no longer offered.
+function showCart(fresh, note, checked = false) {
+  $('.note', cartSheet).textContent = note;
+  $('h2', cartSheet).textContent = cart.size ? `Cart (${cart.size})` : 'Cart';
+  $('.empty', cartSheet).hidden = cart.size > 0;
+  $('.list', cartSheet).replaceChildren(...[...cart].reverse().map(([id, kept]) => {
+    const card = fresh.get(id);
+    const item = card ?? kept;
+    const row = document.createElement('li');
+    const picture = item.image ?? card?.poster;
+    const media = picture
+      ? Object.assign(new Image(), { src: picture, alt: '', referrerPolicy: 'no-referrer', loading: 'lazy' })
+      : Object.assign(document.createElement('span'), { className: 'blank' });
+    const text = document.createElement('div');
+    const title = Object.assign(document.createElement('h3'), { textContent: item.title ?? 'Saved product' });
+    const seller = Object.assign(document.createElement('p'), { textContent: item.seller ? `Sold by ${item.seller}` : '' });
+    const gone = checked && !card;
+    const cost = Object.assign(document.createElement('p'), {
+      className: 'cost',
+      textContent: gone ? (prefs.country ? `Not sold to ${regionNames.of(prefs.country)} right now` : 'Not sold right now') : card && !card.available ? 'Sold out' : card ? card.price : item.title ? '' : 'Details load when the cart can reach Shopify.',
+    });
+    row.classList.toggle('gone', gone || (card && !card.available));
+    const actions = document.createElement('div');
+    actions.className = 'row';
+    if (item.link) { // kept even when Shopify no longer offers it here: the Shopper saved it to visit the shop
+      actions.append(Object.assign(document.createElement('a'), { href: item.link, target: '_blank', rel: 'noopener', textContent: `Go to ${item.seller}` }));
+    }
+    const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'remove', textContent: 'Remove' });
+    remove.setAttribute('aria-label', `Remove ${item.title ?? 'saved product'}`);
+    remove.onclick = () => {
+      removeFromCart(id);
+      showCart(fresh, note, checked);
+    };
+    actions.append(remove);
+    text.append(title, seller, cost, actions);
+    row.append(media, text);
+    return row;
+  }));
+}
+
+function writeCart() {
+  writeSaved('cart', Object.fromEntries(cart), "Couldn't keep your cart on this device.");
+  try {
+    localStorage.removeItem('likes');
+  } catch { /* storage is off; nothing to clean */ }
+}
+
+// ---------- Small things ----------
+
+async function share({ title, link }) {
+  try {
+    if (navigator.share) {
+      await navigator.share({ title, url: link });
+    } else {
+      await navigator.clipboard.writeText(link);
+      say('Link copied');
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') say("Couldn't share the link.");
+  }
+}
+
+function say(text, time = 2500) {
+  clearTimeout(toastTimer);
+  toast.textContent = text;
+  toastTimer = setTimeout(() => {
+    toast.textContent = '';
+  }, time);
+}
+
+function emptyPrefs() {
+  return { country: '', local: false, auto: true, cat: '', sub: '', price: null, tiers: [], rating: 0, proven: 0, condition: '', gender: '', colors: [], sizes: [] };
+}
+
+// Saved choices, with anything unknown dropped. The first visit guesses the country from the time zone.
+function readPrefs() {
+  const saved = readSaved('prefs');
+  const clean = emptyPrefs();
+  if (!saved || typeof saved !== 'object') {
+    const country = countryOf(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    return { ...clean, country, local: Boolean(country) };
+  }
+  const among = (values, list) => (Array.isArray(values) ? values.filter((v) => list.includes(v)) : []);
+  const category = CATEGORIES.find((c) => c.id === saved.cat);
+  return {
+    country: COUNTRIES.includes(saved.country) ? saved.country : '',
+    local: saved.local === true,
+    auto: saved.auto !== false,
+    cat: category ? category.id : '',
+    sub: category?.subs.some((s) => s.name === saved.sub) ? saved.sub : '',
+    price: Number.isInteger(saved.price) && PRICES[saved.price] ? saved.price : null,
+    tiers: among(saved.tiers, TIERS.map(([value]) => value)),
+    rating: [4, 4.5].includes(saved.rating) ? saved.rating : 0,
+    proven: [50, 500].includes(saved.proven) ? saved.proven : 0,
+    condition: ['new', 'secondhand'].includes(saved.condition) ? saved.condition : '',
+    gender: GENDERS.some(([value]) => value === saved.gender) ? saved.gender : '',
+    colors: among(saved.colors, COLORS.map(([name]) => name)),
+    sizes: among(saved.sizes, SIZES),
+  };
+}
+
+function readSaved(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+
+function writeSaved(key, value, failure) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    if (failure) say(failure);
+  }
+}
+
+// Controls fade while the Shopper just watches, and come back on any touch or key.
+function wake() {
+  document.body.classList.remove('calm');
+  clearTimeout(calmTimer);
+  calmTimer = setTimeout(() => {
+    if (!$('dialog[open]')) document.body.classList.add('calm');
+  }, CALM_AFTER);
+}
+for (const type of ['pointerdown', 'keydown', 'wheel', 'touchmove']) addEventListener(type, wake, { passive: true });
+wake();
+
+let settleTimer = 0;
+feed.addEventListener('scroll', () => {
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(settle, 200);
+}, { passive: true });
+
+retry.onclick = loadMore;
+for (const sheet of $$('.sheet')) {
+  $('.close', sheet).onclick = () => sheet.close();
+  sheet.onclick = (event) => {
+    const box = sheet.getBoundingClientRect();
+    if (event.target === sheet && event.clientY < box.top) sheet.close(); // a tap on the dimmed area above the sheet
+  };
+}
+document.addEventListener('visibilitychange', () => {
+  if (!active) return;
+  if (document.hidden) pause(active);
+  else if (!reducedMotion && !active.classList.contains('stopped')) play(active);
+});
+addEventListener('keydown', (event) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!step || $('dialog[open]')) return;
+  event.preventDefault();
+  feed.scrollBy({ top: step * feed.clientHeight, behavior: reducedMotion ? 'auto' : 'smooth' });
+});
+restart();

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://catalog.shopify.com; img-src 'self' https:; media-src https:; base-uri 'none'; form-action 'none'">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Stafeed">
+  <meta name="description" content="It's all ads. We're not hiding it.">
+  <title>Stafeed</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <svg hidden aria-hidden="true">
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6L5 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10H4Z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-muted" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10H4Z"/><path d="m17 10 4 4M21 10l-4 4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8L12 3Z"/></symbol>
+  </svg>
+
+  <header>
+    <h1>Stafeed</h1>
+    <div class="bar">
+      <button type="button" class="tool" id="open-filters" aria-label="Browse, search and filters">
+        <svg><use href="#i-filter"/></svg><span class="badge" id="filter-count" hidden></span>
+      </button>
+      <div class="tabs" role="group" aria-label="Where the shops are">
+        <button type="button" id="tab-local" aria-pressed="false">Near you</button>
+        <button type="button" id="tab-world" aria-pressed="false">Worldwide</button>
+      </div>
+      <button type="button" class="tool" id="open-cart" aria-label="Cart">
+        <svg><use href="#i-bag"/></svg><span class="badge" id="cart-count" hidden></span>
+      </button>
+    </div>
+    <p id="mode" hidden><span></span> <button type="button">Back to the feed</button></p>
+  </header>
+
+  <main id="feed" aria-label="Ads" tabindex="0">
+    <section id="status" role="status">
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Loading ads</p>
+      <button type="button" class="solid" id="retry" hidden>Retry</button>
+      <button type="button" class="solid" id="clear" hidden>Clear filters</button>
+    </section>
+  </main>
+  <p id="toast" role="status"></p>
+
+  <dialog id="details" class="sheet" aria-labelledby="details-title">
+    <button type="button" class="close tool" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+    <h2 id="details-title"></h2>
+    <p class="by"></p>
+    <ul class="features"></ul>
+    <div class="actions inline">
+      <button type="button" class="ghost similar">Show similar</button>
+      <button type="button" class="ghost share">Share</button>
+    </div>
+    <h3>Why this ad?</h3>
+    <p>You opened an app made of ads, and we searched a shop catalog for <span class="topic"></span>. The feed shows more of the kinds of things you put in your cart or open, and fewer of the kinds you swipe past at once. That is the whole algorithm.</p>
+    <p><span class="who"></span> did not pay for this, and Stafeed earns nothing if you buy. Stafeed is not affiliated with the seller or the brand. Products come from Shopify's catalog, and you buy on the seller's own site. Check the price and delivery there.</p>
+    <p>Your cart, filters and what the feed has learned are saved only on this device, with no account. To load ads, your country, filters and the products in your cart are sent to Shopify. Photos and videos load from Shopify and its sellers, so they see your visit.</p>
+  </dialog>
+
+  <dialog id="filters" class="sheet" aria-labelledby="filters-title">
+    <button type="button" class="close tool" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+    <h2 id="filters-title">Browse</h2>
+    <label class="field">Search<input type="search" id="f-search" placeholder="Search for a product" autocomplete="off" enterkeyhint="search" maxlength="80"></label>
+    <label class="field">Deliver to<select id="f-country"></select></label>
+    <p class="hint">Both tabs only show products that deliver to this country. The tab with its name shows shops that Shopify lists as shipping from it, with photos as well as videos. That match is not exact.</p>
+    <div id="f-groups"></div>
+    <p class="hint">Price ranges are in US dollars, because that is how Shopify filters them. Shops may show another currency.</p>
+    <h3>What the feed has learned</h3>
+    <p class="hint">The feed leans toward the kinds of products you put in your cart or open. That is kept on this device.</p>
+    <button type="button" class="ghost" id="f-forget">Forget what it learned</button>
+    <div class="actions">
+      <button type="button" class="solid" id="f-apply">Show ads</button>
+      <button type="button" class="ghost" id="f-reset">Clear all</button>
+    </div>
+  </dialog>
+
+  <dialog id="cart" class="sheet" aria-labelledby="cart-title">
+    <button type="button" class="close tool" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+    <h2 id="cart-title">Cart</h2>
+    <p class="hint">Stafeed doesn't sell anything. Each item opens the seller's site, where you buy. Your cart is saved on this device, and opening it asks Shopify for current prices.</p>
+    <p class="note" role="status"></p>
+    <ul class="list"></ul>
+    <p class="empty">Your cart is empty. Tap the bag on an ad, or double-tap the ad, to keep it here.</p>
+  </dialog>
+
+  <template id="ad">
+    <article class="ad">
+      <img class="backdrop" alt="" referrerpolicy="no-referrer">
+      <video muted playsinline preload="auto"></video>
+      <div class="slides"></div>
+      <div class="segments" aria-hidden="true"></div>
+      <button type="button" class="stage" aria-label="Play or pause"></button>
+      <svg class="burst" aria-hidden="true"><use href="#i-bag"/></svg>
+      <svg class="paused" aria-hidden="true"><use href="#i-play"/></svg>
+      <div class="info">
+        <p class="tag"><strong class="label"></strong> <span class="note"></span></p>
+        <h2 class="title"></h2>
+        <p class="money">
+          <span class="price"></span> <s class="was"></s> <span class="off"></span>
+          <span class="rating"><svg aria-hidden="true"><use href="#i-star"/></svg><span></span></span>
+        </p>
+        <a class="visit" target="_blank" rel="noopener"><span></span><svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="rail">
+        <button type="button" class="save" aria-pressed="false"><svg aria-hidden="true"><use href="#i-bag"/></svg></button>
+        <button type="button" class="sound"><svg aria-hidden="true"><use href="#i-muted"/></svg></button>
+        <button type="button" class="more" aria-label="Details, similar and share"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
+      </div>
+      <div class="progress" aria-hidden="true"><i></i></div>
+    </article>
+  </template>
+</body>
+</html>
