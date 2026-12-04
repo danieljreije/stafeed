@@ -37,6 +37,10 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 ## Findings
 
 - The catalog answers from the browser with no key and no server, if the request is sent as `text/plain`. JSON fails its preflight. Shopify does not document this, so it may stop working.
+- The feed uses its own agent profile, `agent-profile.json`. It declares catalog search, lookup and Shopify's global catalog extension, and nothing else.
+  - Shopify fetches the profile itself. It needs no registration, name, contact or keys, but must be public, https, served as `application/json`, without redirects and publicly cacheable. `raw.githubusercontent.com` is refused for its content type.
+  - With it, every call the app makes returned the same data as with Shopify's example profile (2026-12-04).
+  - Keyless access has rate limits that cannot be raised. The docs do not say whether they are counted per profile.
 - Browsing needs a search word. A category code alone is refused, and a category name returns nothing without an error.
 - `ships_from` is approximate. Without the video filter it returns clearly local shops; with it, the catalog pads the results with other countries.
 - No request makes the catalog answer in a chosen currency: `context.currency` and `context.address_country` are ignored, and the buyer's market follows `ships_to`. The same listing costs more for Lebanon than for the US beyond the exchange rate (Kizik: $139.95 in the US, about $173 for Lebanon), so a converted price would only be an estimate. A currency picker was considered and dropped.
@@ -60,7 +64,7 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 
 ## Before publishing
 
-- Use our own agent profile instead of Shopify's example one (`PROFILE` in `catalog.js`).
+- Move the agent profile to the site's own host once it has one. It is served by jsDelivr from this repo for now, which stops working if the repo goes private.
 - Ask Shopify whether a swipe feed fits its usage guidelines, and whether the `text/plain` route is allowed.
 - Check GitHub Pages' rule against sites "primarily directed at" commercial transactions, or pick another host.
 - Decide the name. The page still says Stafeed.

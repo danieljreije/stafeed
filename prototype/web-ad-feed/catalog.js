@@ -1,6 +1,9 @@
 const ENDPOINT = 'https://catalog.shopify.com/api/ucp/mcp';
-// shortcut: Shopify's example profile, replace with Stafeed's own profile URL before publishing.
-const PROFILE = 'https://shopify.dev/ucp/agent-profiles/2026-08-25/valid-with-capabilities.json';
+// Our own agent profile (agent-profile.json), which Shopify fetches itself. It must be public, https and served as JSON:
+// GitHub's raw links are refused (plain text), so jsDelivr serves it from the repo at the commit that added it.
+// shortcut: breaks if the repo goes private, move the profile to the site's own host once it has one.
+// To change the profile: edit the file, push, then put the new commit's hash here.
+const PROFILE = 'https://cdn.jsdelivr.net/gh/danieljreije/stafeed@7348082723a3383072c44cae675f32b5d1fcd052/prototype/web-ad-feed/agent-profile.json';
 const PAGE = 6; // small pages keep one search from filling the feed with one kind of product
 const KEEP_DETAILS = 24 * 60 * 60 * 1000; // Shopify's limit for keeping product details.
 const MAX_SLIDES = 5;
