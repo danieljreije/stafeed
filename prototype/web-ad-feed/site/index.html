@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://catalog.shopify.com; img-src 'self' https:; media-src https:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://catalog.shopify.com; img-src 'self' https://cdn.shopify.com; media-src https://cdn.shopify.com; base-uri 'none'; form-action 'none'">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#000000">
   <meta name="mobile-web-app-capable" content="yes">
@@ -102,7 +102,7 @@
   <template id="ad">
     <article class="ad">
       <img class="backdrop" alt="" referrerpolicy="no-referrer">
-      <video muted playsinline preload="auto"></video>
+      <video muted playsinline preload="metadata"></video>
       <div class="slides"></div>
       <div class="segments" aria-hidden="true"></div>
       <button type="button" class="stage" aria-label="Play or pause"></button>

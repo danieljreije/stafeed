@@ -1,12 +1,12 @@
 // Run: node prototype/web-ad-feed/catalog.test.mjs
 import assert from 'node:assert/strict';
-import { buildSearch, formatPrice, freshCart, toCard } from './catalog.js';
-import { cleanScores, learn, pick, weight } from './taste.js';
-import { CATEGORIES, KINDS, sourcesFor } from './taxonomy.js';
-import { COUNTRIES, countryOf } from './zones.js';
+import { buildSearch, formatPrice, freshCart, toCard } from './site/catalog.js';
+import { cleanScores, learn, pick, weight } from './site/taste.js';
+import { CATEGORIES, KINDS, sourcesFor } from './site/taxonomy.js';
+import { COUNTRIES, countryOf } from './site/zones.js';
 
-const mp4 = (height) => ({ url: `https://cdn.example/${height}.mp4`, mime_type: 'video/mp4', height, width: height });
-const image = (name) => ({ type: 'image', url: `https://cdn.example/${name}.jpg` });
+const mp4 = (height) => ({ url: `https://cdn.shopify.com/${height}.mp4`, mime_type: 'video/mp4', height, width: height });
+const image = (name) => ({ type: 'image', url: `https://cdn.shopify.com/${name}.jpg` });
 const product = (variant = {}, media = {}, extra = {}) => ({
   id: 'gid://shopify/p/1',
   title: 'Lamp',
@@ -14,7 +14,7 @@ const product = (variant = {}, media = {}, extra = {}) => ({
     image('a'),
     {
       type: 'video',
-      preview: { url: 'https://cdn.example/p.jpg' },
+      preview: { url: 'https://cdn.shopify.com/p.jpg' },
       sources: [mp4(1080), mp4(720), mp4(480)],
       ...media,
     },
@@ -34,25 +34,50 @@ const product = (variant = {}, media = {}, extra = {}) => ({
 // Cards
 const card = toCard(product());
 assert.equal(card.link, 'https://shop.example/p?variant=1&_gsid=A%20b', 'the vendor link is untouched');
-assert.equal(card.video, 'https://cdn.example/720.mp4');
+assert.equal(card.video, 'https://cdn.shopify.com/720.mp4');
 assert.equal(card.seller, 'Shop');
 assert.deepEqual(card.images, [], 'a card with a video has no slideshow');
 assert.equal(toCard(product({ url: 'javascript:alert(1)' })), null);
 assert.equal(toCard(product({ seller: undefined })), null);
 assert.equal(toCard(product({ availability: { available: false } })), null);
 assert.equal(toCard(product({ availability: { available: false } }), { soldOut: true }).available, false, 'the cart can show sold-out items');
-assert.equal(toCard(product({}, { sources: [{ ...mp4(720), url: 'http://cdn.example/a.mp4' }] })), null);
-assert.equal(toCard(product({}, { preview: { url: 'data:image/png,x' } })).poster, 'https://cdn.example/a.jpg', 'an unsafe poster falls back to a photo');
+assert.equal(toCard(product({}, { sources: [{ ...mp4(720), url: 'http://cdn.shopify.com/a.mp4' }] })), null);
+assert.equal(toCard(product({}, { preview: { url: 'data:image/png,x' } })).poster, 'https://cdn.shopify.com/a.jpg', 'an unsafe poster falls back to a photo');
 assert.equal(toCard(product({}, { sources: [{ ...mp4(720), width: 1280 }] })), null, 'wide clips are left out');
 assert.equal(toCard({ id: 'p1', title: 'No variants' }), null);
+
+// Hostile or malformed catalog data: skipped one product at a time, never thrown
+for (const bad of [null, 7, { ...product(), media: [null] }, { ...product(), media: {} }, product({}, { sources: {} }), product({}, { sources: [null] }),
+  product({ seller: { name: 5 } }), { ...product(), metadata: { top_features: {} } }, { ...product(), variants: 'x' }, { ...product(), id: { x: 1 } }]) {
+  assert.doesNotThrow(() => toCard(bad));
+}
+assert.deepEqual(toCard({ ...product(), metadata: { top_features: {} } }).features, [], 'odd features are ignored, not fatal');
+assert.equal(toCard({ ...product(), id: { x: 1 } }), null, 'ids must be Shopify ids');
+assert.equal(toCard(product({ seller: { name: 5 } })), null);
+assert.equal(toCard({ ...product(), title: 'x'.repeat(5000) }).title.length, 200, 'long seller text is cut');
+assert.equal(toCard(product({ url: 'https://user:pass@evil.example/' })), null, 'links hiding a user name are refused');
+assert.equal(toCard(product({}, { sources: [{ ...mp4(720), url: 'https://tracker.example/a.mp4' }] })), null, 'video only from Shopify');
+assert.deepEqual(toCard({ ...product(), media: [image('a'), { type: 'image', url: 'https://tracker.example/b.jpg' }] }, { photos: true }).images, ['https://cdn.shopify.com/a.jpg'], 'photos only from Shopify');
+assert.equal(toCard(product({ list_price: { amount: 3998, currency: 'USD' }, price: { amount: -5, currency: 'USD' } })).off, 0, 'no nonsense discounts');
+
+// Local feed: only shops that have set up delivery to the Shopper's country
+const delivery = (options, available = true) => ({ fulfillment: { methods: [{ type: 'shipping', availability: { available }, options }] } });
+const cod = [{ id: 'x', title: 'Cash On Delivery', total: { amount: 300, currency: 'USD' } }];
+assert.ok(toCard(product(delivery(cod)), { delivers: true }), 'a shop with delivery options stays');
+assert.equal(toCard(product({ fulfillment: {} }), { delivers: true }), null, 'no delivery set up: left out');
+assert.equal(toCard(product(), { delivers: true }), null, 'no delivery field: left out');
+assert.equal(toCard(product(delivery([])), { delivers: true }), null, 'a method with no options: left out');
+assert.equal(toCard(product(delivery(cod, false)), { delivers: true }), null, 'delivery switched off: left out');
+assert.equal(toCard(product({ fulfillment: { methods: 'x' } }), { delivers: true }), null);
+assert.ok(toCard(product({ fulfillment: {} })), 'the worldwide feed does not ask');
 
 // Photo cards, for the local feed
 const wide = { sources: [{ ...mp4(720), width: 1280 }] };
 const photo = toCard(product({}, wide), { photos: true });
 assert.equal(photo.video, null);
-assert.deepEqual(photo.images, ['https://cdn.example/a.jpg']);
+assert.deepEqual(photo.images, ['https://cdn.shopify.com/a.jpg']);
 assert.equal(toCard({ ...product(), media: [] }, { photos: true }), null, 'no media, no card');
-const many = { ...product(), media: [...'abcdefg'].map(image).concat({ type: 'image', url: 'http://cdn.example/x.jpg' }) };
+const many = { ...product(), media: [...'abcdefg'].map(image).concat({ type: 'image', url: 'http://cdn.shopify.com/x.jpg' }) };
 assert.equal(toCard(many, { photos: true }).images.length, 5, 'slideshows are capped');
 
 // Sale and rating come only from real data
@@ -105,7 +130,7 @@ assert.equal('query' in similar, false);
 
 // Cart
 const hour = 60 * 60 * 1000;
-const saved = (at, link = 'https://shop.example/p') => ({ title: 'Lamp', seller: 'Shop', link, image: 'https://cdn.example/a.jpg', at });
+const saved = (at, link = 'https://shop.example/p') => ({ title: 'Lamp', seller: 'Shop', link, image: 'https://cdn.shopify.com/a.jpg', at });
 const cart = freshCart({
   'gid://shopify/p/new': saved(0),
   'gid://shopify/p/old': saved(-25 * hour),
@@ -118,6 +143,9 @@ assert.deepEqual(cart.get('gid://shopify/p/old'), {}, 'details older than 24 hou
 assert.deepEqual(cart.get('gid://shopify/p/bad'), {}, 'unsafe links are dropped');
 assert.equal(freshCart(['p1']).size, 0);
 assert.equal(freshCart(null).size, 0);
+assert.deepEqual(freshCart({ 'gid://shopify/p/x': saved(1e300) }, 0).get('gid://shopify/p/x'), {}, 'a date in the future does not keep details forever');
+assert.equal(freshCart({ 'gid://shopify/p/x': { ...saved(0), image: 'https://tracker.example/a.jpg' } }, 0).get('gid://shopify/p/x').image, null);
+assert.equal(freshCart(Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`gid://shopify/p/${i}`, {}]))).size, 500, 'the cart is capped');
 
 // Categories
 const ids = CATEGORIES.map((c) => c.id);

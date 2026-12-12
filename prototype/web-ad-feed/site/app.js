@@ -86,7 +86,11 @@ function restart() {
   clearInterval(slideTimer);
   for (const ad of $$('.ad', feed)) {
     watcher.unobserve(ad);
-    ad.remove(); // removing the video element stops and frees its player
+    // A removed video keeps downloading until it is collected, so its source is dropped first.
+    const video = $('video', ad);
+    video.removeAttribute('src');
+    video.load();
+    ad.remove();
   }
   queue = mode?.like ? [{ like: mode.like }] : (mode?.search ? [{ query: mode.search }] : sourcesFor(prefs.cat, prefs.sub)).flatMap(videoFirst);
   cursors = new Map();
@@ -325,7 +329,9 @@ function activate(ad) {
   const index = ads.indexOf(ad);
   ads.forEach((other, i) => {
     if (other !== ad) pause(other);
-    // Only the visible ad and its neighbours hold a player or photos.
+    // Only the visible ad downloads its whole video. Its neighbours get a player that fetches just the start,
+    // so a swipe begins at once without a 30 MB clip competing with the one on screen (or using up mobile data).
+    $('video', other).preload = other === ad ? 'auto' : 'metadata';
     loadMedia(other, Math.abs(i - index) <= 1);
   });
   ad.classList.remove('stopped');

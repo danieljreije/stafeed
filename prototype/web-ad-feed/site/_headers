@@ -1,0 +1,14 @@
+# Cloudflare Pages reads this file and sends these headers; the file itself is not served.
+# serve.py applies the same rules locally, so they are tested before a deploy.
+
+/*
+  Content-Security-Policy: default-src 'self'; connect-src https://catalog.shopify.com; img-src 'self' https://cdn.shopify.com; media-src https://cdn.shopify.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+
+# Shopify fetches the agent profile itself: it must be cacheable by anyone for at least 60 seconds.
+/agent-profile.json
+  Cache-Control: public, max-age=3600

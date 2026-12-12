@@ -2,11 +2,29 @@
 
 A meme experiment beside the real app: an "app made of ads" as a plain web page with live Shopify catalog products. It lives only on the `prototype/web-ad-feed` branch. The Flutter app, backend, spec and ADRs on `main` are the long-term plan and stay unchanged; this does not replace them.
 
+The public site is `site/`; everything next to it (this README, tests, probe, dev server) is never deployed.
+
 Run it (from the repo root), then open http://localhost:8731:
 
     python prototype/web-ad-feed/serve.py
 
-`serve.py` is `http.server` with caching turned off, so an edit always shows up on reload. Without it, browsers kept stale script files.
+`serve.py` serves `site/` the way Cloudflare will: it sends the headers in `site/_headers` and hides that file. It also turns caching off, so an edit always shows up on reload.
+
+## Deploy on Cloudflare Pages
+
+No build step: Cloudflare serves the `site/` folder as it is.
+
+1. Create a free Cloudflare account. In Workers & Pages, create a Pages project and connect it to GitHub (this repo).
+2. Settings:
+   - Production branch: `prototype/web-ad-feed`
+   - Framework preset: None. Build command: leave empty.
+   - Build output directory: `prototype/web-ad-feed/site`
+3. Every push to the branch redeploys. The site gets `https://<project>.pages.dev`.
+4. After the first deploy, check:
+   - `https://<project>.pages.dev/_headers` gives 404, and the page's response has the `Content-Security-Policy` header.
+   - `https://<project>.pages.dev/agent-profile.json` is served as `application/json` with `Cache-Control: public, max-age=3600`.
+   - Then move `PROFILE` in `site/catalog.js` to that address, push, and confirm the feed still loads. This ends the dependence on jsDelivr.
+5. With a custom domain, add `Strict-Transport-Security` to `_headers`. `*.pages.dev` already forces https.
 
 On an Android phone over USB: `adb reverse tcp:8731 tcp:8731`, then open http://localhost:8731 on the phone.
 
@@ -19,7 +37,9 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 - **Place.** The country is guessed from the time zone and can be changed. Both tabs only show products that deliver there.
   - The country tab asks for shops that ship from that country. Each search is asked twice: first for its videos, then for its photos, which play as a slideshow.
     - For Lebanon, about 4% of local products have video (10 of 240 sampled). Video first brought the tab to about 46% video (17 of 37 ads).
-    - The price is accuracy: the catalog pads the video answer with shops from other countries (Australia and Korea were seen) and gives no field to tell them apart.
+    - The catalog pads both answers with shops from other countries (Australia and Korea were seen) and has no field for a shop's own country.
+    - So the country tab keeps only shops that have set up delivery to the country: each product lists the delivery options its shop offers there ("Cash On Delivery", "Within Beirut"...), and foreign shops usually list none.
+    - For Lebanon (2026-12-13) this removed 90 of 392 ads (23%) across the first pages of every subcategory, and left every subcategory with ads. Most removed shops were clearly foreign; a few looked Lebanese (Abed Tahan), so the rule is not exact.
   - Worldwide shows videos only.
 - **Categories.** 13 categories and 39 subcategories, each a set of searches inside a Shopify taxonomy code (`taxonomy.js`).
 - **Filters.** Search text, price range, price level, rating, review count, condition, made for, color and size. These are all the catalog offers; it has no sort order.
@@ -53,14 +73,29 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 - The first load on the phone once failed with a network error that did not come back; the cause was not found. A dropped connection now gets one more try, and one failed search no longer fails the whole load.
 - Photo slideshows do not keep a phone awake the way video does. The Samsung's screen turned off after about 30 seconds of the local feed.
 
+## Security (reviewed 2026-12-12)
+
+Everything from the catalog is written by thousands of sellers and treated as untrusted.
+
+- **No HTML injection.** Catalog and saved text only reach the page as text (`textContent`); there is no `innerHTML`, `eval` or URL-driven code.
+- **Links:** https only, with no user name or password hidden in them. They open the seller's site in a new tab with `rel=noopener`.
+- **Media:** photos and videos load only from `cdn.shopify.com`, in the code and in the Content-Security-Policy, so a seller cannot point the page at a tracker.
+- **Bad data is contained:** a malformed product is skipped on its own. Pages, text and the cart are capped in size.
+- **Saved data** (preferences, cart, taste) is checked field by field when read, so a tampered value cannot run code or reach another host.
+- **Headers** (`site/_headers`): a Content-Security-Policy that allows scripts only from the site, network calls only to `catalog.shopify.com`, no framing; plus `nosniff`, `X-Frame-Options: DENY`, a referrer policy and a permissions policy.
+- **What Shopify receives:** the searches, country and filters, the ids in the cart when it is opened, and the visitor's IP address. The Details sheet says so.
+
 ## Tested
 
-- Self-check, including the taste model, and the live probe: all 112 category searches return ads, worldwide and for Lebanon.
+- Self-check, including the taste model and hostile catalog data, and the live probe: all 112 category searches return ads, worldwide and for Lebanon (2026-12-12).
+- Automated run with Playwright (2026-12-13), served by `serve.py` with the deploy headers: installed Chrome 121 and Edge 159 as a Pixel 7, and WebKit 27.2 (Safari's engine) as an iPhone 14. All pass: headers, country guess, local and worldwide feeds, one ad playing, swiping, double-tap to cart, cart price check, category filter, video playback, state after reload, no console errors or CSP violations.
+- Layout in Chrome and WebKit at 320x568, 768x1024 and 1280x800: no sideways overflow, top bar fits, side buttons clear of the shop button, every button at least 40 px.
+- Firefox was not tested: Windows on the test PC refused to run the downloaded Firefox.
 - Desktop Chromium at 375x812: feed, both tabs, categories, every filter group, search, similar, cart, double-tap, empty results, failed load and retry, keyboard, no country chosen, taste scores and the mix they produce, the playback switch.
 - Auto-advance was checked there with scrolling forced to instant, because the hidden test pane draws no animation frames. Smooth auto-scroll itself has not been seen working.
 - Samsung S25 Ultra in Chrome over USB, by screenshot, on the version before taste and the minimal screen: both tabs, slideshows, swiping, double-tap, similar, the top of the filter sheet, the details sheet and the cart.
 - The current version on the Samsung: it loaded 12 local ads with one playing, read through Chrome's debugging port. Its look, the smooth auto-scroll and the keep-screen-on request were not seen, because the phone was locked.
-- Not tested: iPhone, Add to Home Screen, the native share menu, reduced motion, the 10-minute price expiry, screen readers, slow networks.
+- Not tested: a real iPhone, Firefox, Add to Home Screen, the native share menu, reduced motion, the 10-minute price expiry, screen readers, slow networks.
 
 ## Before publishing
 

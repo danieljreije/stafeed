@@ -1,7 +1,7 @@
 // Checks every category search against the live catalog. Run: node prototype/web-ad-feed/probe.mjs [COUNTRY]
 // Prints how many showable ads the first page gives, worldwide (video) and local (photos too).
-import { search } from './catalog.js';
-import { CATEGORIES } from './taxonomy.js';
+import { search } from './site/catalog.js';
+import { CATEGORIES } from './site/taxonomy.js';
 
 const country = process.argv[2] ?? '';
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

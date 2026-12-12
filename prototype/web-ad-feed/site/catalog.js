@@ -7,6 +7,10 @@ const PROFILE = 'https://cdn.jsdelivr.net/gh/danieljreije/stafeed@7348082723a338
 const PAGE = 6; // small pages keep one search from filling the feed with one kind of product
 const KEEP_DETAILS = 24 * 60 * 60 * 1000; // Shopify's limit for keeping product details.
 const MAX_SLIDES = 5;
+const MAX_PAGE = 50; // the catalog's own page limit; anything past it is ignored
+const MAX_TEXT = 200; // seller-written titles and names longer than this are cut
+const MAX_CART = 500;
+const MEDIA_HOST = 'cdn.shopify.com';
 
 async function call(name, catalog) {
   const send = () => fetch(ENDPOINT, {
@@ -37,7 +41,8 @@ function productsOf(content) {
 export async function search(filters, source, cursor) {
   const content = await call('search_catalog', buildSearch(filters, source, cursor));
   const { has_next_page: more, cursor: next } = content.pagination ?? {};
-  const cards = productsOf(content).map((product) => toCard(product, { photos: filters.local && !source.video })).filter(Boolean);
+  const options = { photos: filters.local && !source.video, delivers: filters.local };
+  const cards = productsOf(content).slice(0, MAX_PAGE).map((product) => toCard(product, options)).filter(Boolean);
   return { cards, next: more ? next : null };
 }
 
@@ -46,11 +51,13 @@ export async function search(filters, source, cursor) {
 export async function lookup(ids, country) {
   const content = await call('lookup_catalog', { ids, filters: { available: false, ...(country && { ships_to: { country } }) } });
   const cards = new Map();
-  for (const product of productsOf(content)) {
+  for (const product of productsOf(content).slice(0, MAX_PAGE)) {
     // One product can be sold by several shops. `inputs` says which listing answers which saved id.
-    for (const variant of product.variants ?? []) {
+    for (const variant of Array.isArray(product?.variants) ? product.variants : []) {
       const card = toCard({ ...product, variants: [variant] }, { photos: true, soldOut: true });
-      for (const input of variant.inputs ?? []) if (card) cards.set(input.id, card);
+      for (const input of card && Array.isArray(variant.inputs) ? variant.inputs : []) {
+        if (isId(input?.id)) cards.set(input.id, card);
+      }
     }
   }
   return cards;
@@ -63,7 +70,7 @@ export async function photosOf(listing, country) {
 }
 
 function imagesOf(media) {
-  return (Array.isArray(media) ? media : []).filter((m) => m.type === 'image' && isHttps(m.url)).slice(0, MAX_SLIDES).map((m) => m.url);
+  return (Array.isArray(media) ? media : []).filter((m) => m?.type === 'image' && isMedia(m.url)).slice(0, MAX_SLIDES).map((m) => m.url);
 }
 
 // The Shopper's filters as the catalog's search arguments.
@@ -94,27 +101,43 @@ export function buildSearch(filters, source, cursor) {
 }
 
 // Catalog text and URLs come from sellers: null for anything that cannot be shown safely.
-export function toCard(product, { photos = false, soldOut = false } = {}) {
+// A malformed product is skipped on its own, so it cannot take the rest of its page down with it.
+export function toCard(product, options) {
+  try {
+    return cardOf(product, options);
+  } catch {
+    return null;
+  }
+}
+
+// `delivers`: keep only shops that have set up delivery to the Shopper's country. The catalog has no field for a
+// shop's own country, and its "ships from" filter lets foreign shops through; a shop with real delivery options
+// for the country (cash on delivery, "Within Beirut"...) is almost always local, or at least one you can order from.
+function cardOf(product, { photos = false, soldOut = false, delivers = false } = {}) {
   const variant = product.variants?.[0];
-  const media = product.media ?? [];
-  const clip = media.find((m) => m.type === 'video');
-  const source = clip?.sources
-    ?.filter((s) => s.mime_type === 'video/mp4' && s.height >= s.width && isHttps(s.url)) // wide clips don't fill a phone
+  const media = Array.isArray(product.media) ? product.media : [];
+  const clip = media.find((m) => m?.type === 'video');
+  const source = (Array.isArray(clip?.sources) ? clip.sources : [])
+    .filter((s) => s?.mime_type === 'video/mp4' && s.height >= s.width && isMedia(s.url)) // wide clips don't fill a phone
     .sort((a, b) => Math.abs(a.height - 720) - Math.abs(b.height - 720))[0];
   const images = imagesOf(media);
-  const seller = variant?.seller?.name?.trim();
-  if (!product.id || !product.title || !seller || !isHttps(variant.url)) return null;
+  const seller = text(variant?.seller?.name);
+  const title = text(product.title);
+  const listing = variant?.id ?? product.id;
+  if (!isId(product.id) || !isId(listing) || !title || !seller || !isHttps(variant.url)) return null;
   if (!source && !(photos && images.length)) return null;
+  if (delivers && !deliversTo(variant)) return null;
   const available = variant.availability?.available !== false;
   if (!available && !soldOut) return null;
   const poster = clip?.preview?.url;
   const rating = product.rating ?? variant.rating;
+  const now = variant.price;
   const was = variant.list_price;
-  const onSale = was?.currency === variant.price?.currency && was?.amount > variant.price?.amount;
+  const onSale = Number.isFinite(now?.amount) && now.amount > 0 && was?.currency === now.currency && was.amount > now.amount;
   return {
     id: product.id,
-    listing: variant.id ?? product.id, // this shop's own listing, which is what the cart keeps
-    title: product.title,
+    listing, // this shop's own listing, which is what the cart keeps
+    title,
     seller,
     link: variant.url,
     available,
@@ -122,9 +145,9 @@ export function toCard(product, { photos = false, soldOut = false } = {}) {
     was: onSale ? formatPrice(was) : '',
     off: onSale ? Math.round((1 - variant.price.amount / was.amount) * 100) : 0,
     rating: rating?.count > 0 && Number.isFinite(rating.value) ? { value: rating.value, count: rating.count } : null,
-    features: (product.metadata?.top_features ?? []).filter((text) => typeof text === 'string').slice(0, 5),
+    features: (Array.isArray(product.metadata?.top_features) ? product.metadata.top_features : []).map(text).filter(Boolean).slice(0, 5),
     video: source?.url ?? null,
-    poster: isHttps(poster) ? poster : images[0] ?? null,
+    poster: isMedia(poster) ? poster : images[0] ?? null,
     images: source ? [] : images,
   };
 }
@@ -133,19 +156,44 @@ export function toCard(product, { photos = false, soldOut = false } = {}) {
 export function freshCart(saved, now = Date.now()) {
   const cart = new Map();
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return cart;
-  for (const [id, item] of Object.entries(saved)) {
-    if (!id.startsWith('gid://shopify/')) continue;
-    const fresh = now - item?.at < KEEP_DETAILS && typeof item.title === 'string' && typeof item.seller === 'string' && isHttps(item.link);
+  for (const [id, item] of Object.entries(saved).slice(0, MAX_CART)) {
+    if (!isId(id)) continue;
+    const fresh = item?.at <= now && now - item.at < KEEP_DETAILS && text(item.title) && text(item.seller) && isHttps(item.link);
     cart.set(id, fresh
-      ? { title: item.title, seller: item.seller, link: item.link, image: isHttps(item.image) ? item.image : null, at: item.at }
+      ? { title: text(item.title), seller: text(item.seller), link: item.link, image: isMedia(item.image) ? item.image : null, at: item.at }
       : {});
   }
   return cart;
 }
 
+// The catalog lists the delivery options a shop offers for the requested country, and none when it has set up none.
+function deliversTo(variant) {
+  const methods = Array.isArray(variant.fulfillment?.methods) ? variant.fulfillment.methods : [];
+  return methods.some((m) => m?.availability?.available !== false && Array.isArray(m.options) && m.options.length > 0);
+}
+
+const isId = (id) => typeof id === 'string' && id.length < 200 && id.startsWith('gid://shopify/');
+
+// Seller-written text, trimmed and cut to a length a screen can show. '' for anything that is not text.
+function text(value) {
+  return typeof value === 'string' ? value.trim().slice(0, MAX_TEXT) : '';
+}
+
+// A link the Shopper can be sent to: https, with no user name or password hidden in it.
 function isHttps(url) {
   try {
-    return new URL(url).protocol === 'https:';
+    const { protocol, username, password } = new URL(url);
+    return protocol === 'https:' && !username && !password;
+  } catch {
+    return false;
+  }
+}
+
+// Photos and videos load only from Shopify's own CDN, so sellers cannot point the page at trackers.
+// The page's Content-Security-Policy allows the same single host.
+function isMedia(url) {
+  try {
+    return isHttps(url) && new URL(url).hostname === MEDIA_HOST;
   } catch {
     return false;
   }
