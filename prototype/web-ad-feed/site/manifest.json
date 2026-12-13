@@ -1,6 +1,6 @@
 {
-  "name": "Stafeed",
-  "short_name": "Stafeed",
+  "name": "Adfeed",
+  "short_name": "Adfeed",
   "description": "It's all ads. We're not hiding it.",
   "start_url": ".",
   "display": "standalone",

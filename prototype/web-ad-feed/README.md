@@ -1,6 +1,8 @@
-# Web ad feed prototype
+# Adfeed (web ad feed prototype)
 
-A meme experiment beside the real app: an "app made of ads" as a plain web page with live Shopify catalog products. It lives only on the `prototype/web-ad-feed` branch. The Flutter app, backend, spec and ADRs on `main` are the long-term plan and stay unchanged; this does not replace them.
+Live at **https://adfeed.pages.dev** (Cloudflare Pages project `adfeed`).
+
+A meme experiment beside the real Stafeed app: an "app made of ads" as a plain web page with live Shopify catalog products. It lives only on the `prototype/web-ad-feed` branch. The Flutter app, backend, spec and ADRs on `main` are the long-term plan and stay unchanged; this does not replace them.
 
 The public site is `site/`; everything next to it (this README, tests, probe, dev server) is never deployed.
 
@@ -19,12 +21,12 @@ No build step: Cloudflare serves the `site/` folder as it is.
    - Production branch: `prototype/web-ad-feed`
    - Framework preset: None. Build command: leave empty.
    - Build output directory: `prototype/web-ad-feed/site`
-3. Every push to the branch redeploys. The site gets `https://<project>.pages.dev`.
-4. After the first deploy, check:
-   - `https://<project>.pages.dev/_headers` gives 404, and the page's response has the `Content-Security-Policy` header.
-   - `https://<project>.pages.dev/agent-profile.json` is served as `application/json` with `Cache-Control: public, max-age=3600`.
-   - Then move `PROFILE` in `site/catalog.js` to that address, push, and confirm the feed still loads. This ends the dependence on jsDelivr.
-5. With a custom domain, add `Strict-Transport-Security` to `_headers`. `*.pages.dev` already forces https.
+3. Every push to the branch redeploys. The project is `adfeed`, so the site is `https://adfeed.pages.dev`.
+4. After a deploy, check:
+   - The page's response has the `Content-Security-Policy` header, and an unknown path such as `/_headers` shows the not-found page.
+   - `/agent-profile.json` is served as `application/json` with `Cache-Control: public, max-age=3600`. `PROFILE` in `site/catalog.js` points there, so if it breaks, the feed stops loading ads.
+5. With a custom domain, add `Strict-Transport-Security` to `_headers`, and move `PROFILE` to the new address. `*.pages.dev` already forces https.
+6. In the project's build settings, preview branches should be off, so `main` (the Flutter app) is never built here.
 
 On an Android phone over USB: `adb reverse tcp:8731 tcp:8731`, then open http://localhost:8731 on the phone.
 
@@ -33,7 +35,7 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 
 ## What it does (2026-12-01)
 
-- A vertical, swipeable feed of real products from Shopify's Global Catalog. Each ad links to the seller's own site, with the link unchanged. Stafeed sells nothing.
+- A vertical, swipeable feed of real products from Shopify's Global Catalog. Each ad links to the seller's own site, with the link unchanged. Adfeed sells nothing.
 - **Place.** The country is guessed from the time zone and can be changed. Both tabs only show products that deliver there.
   - The country tab asks for shops that ship from that country. Each search is asked twice: first for its videos, then for its photos, which play as a slideshow.
     - For Lebanon, about 4% of local products have video (10 of 240 sampled). Video first brought the tab to about 46% video (17 of 37 ads).
@@ -69,7 +71,7 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 - `lookup_catalog` and `get_product` assume a default market. Without `ships_to` they call other countries' products "not found".
 - Search returns one photo per product. `get_product` returns the rest (about 10 KB each), so each photo ad costs one extra request.
 - Most pages are about 30 KB, but one seller's product carried a 400 KB description. Nothing in the request can leave descriptions out.
-- About 220 requests in a row hit no rate limit. The limit is not published.
+- About 220 requests in a row hit no rate limit. The limit is not published. On 2026-12-14, after several hundred test requests from one PC, one request got a 429; the feed still loaded, and a minute later requests passed again. Keyless access has rate limits that cannot be raised.
 - The first load on the phone once failed with a network error that did not come back; the cause was not found. A dropped connection now gets one more try, and one failed search no longer fails the whole load.
 - Photo slideshows do not keep a phone awake the way video does. The Samsung's screen turned off after about 30 seconds of the local feed.
 
@@ -97,10 +99,7 @@ Everything from the catalog is written by thousands of sellers and treated as un
 - The current version on the Samsung: it loaded 12 local ads with one playing, read through Chrome's debugging port. Its look, the smooth auto-scroll and the keep-screen-on request were not seen, because the phone was locked.
 - Not tested: a real iPhone, Firefox, Add to Home Screen, the native share menu, reduced motion, the 10-minute price expiry, screen readers, slow networks.
 
-## Before publishing
+## Still open
 
-- Move the agent profile to the site's own host once it has one. It is served by jsDelivr from this repo for now, which stops working if the repo goes private.
 - Ask Shopify whether a swipe feed fits its usage guidelines, and whether the `text/plain` route is allowed.
-- Check GitHub Pages' rule against sites "primarily directed at" commercial transactions, or pick another host.
-- Decide the name. The page still says Stafeed.
-- Try it on an iPhone.
+- Try it on a real iPhone.

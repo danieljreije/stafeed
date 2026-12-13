@@ -151,3 +151,4 @@ video, .slides img { object-fit: contain; }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   .calm header, .calm .rail, .calm .segments { opacity: 1; }
 }
+a.solid { display: inline-flex; align-items: center; text-decoration: none; }
