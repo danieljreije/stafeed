@@ -151,4 +151,5 @@ video, .slides img { object-fit: contain; }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   .calm header, .calm .rail, .calm .segments { opacity: 1; }
 }
-a.solid { display: inline-flex; align-items: center; text-decoration: none; }
+a.solid, a.ghost { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.feedback { margin-top: 8px; width: 100%; color: inherit; }
