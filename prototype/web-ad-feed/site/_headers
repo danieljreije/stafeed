@@ -2,7 +2,7 @@
 # serve.py applies the same rules locally, so they are tested before a deploy.
 
 /*
-  Content-Security-Policy: default-src 'self'; connect-src https://catalog.shopify.com; img-src 'self' https://cdn.shopify.com; media-src https://cdn.shopify.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src https://catalog.shopify.com https://cloudflareinsights.com; img-src 'self' https://cdn.shopify.com; media-src https://cdn.shopify.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin

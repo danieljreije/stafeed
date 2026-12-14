@@ -84,7 +84,7 @@ Everything from the catalog is written by thousands of sellers and treated as un
 - **Media:** photos and videos load only from `cdn.shopify.com`, in the code and in the Content-Security-Policy, so a seller cannot point the page at a tracker.
 - **Bad data is contained:** a malformed product is skipped on its own. Pages, text and the cart are capped in size.
 - **Saved data** (preferences, cart, taste) is checked field by field when read, so a tampered value cannot run code or reach another host.
-- **Headers** (`site/_headers`): a Content-Security-Policy that allows scripts only from the site, network calls only to `catalog.shopify.com`, no framing; plus `nosniff`, `X-Frame-Options: DENY`, a referrer policy and a permissions policy.
+- **Headers** (`site/_headers`): a Content-Security-Policy that allows scripts only from the site, network calls only to `catalog.shopify.com`, plus Cloudflare Web Analytics (`static.cloudflareinsights.com` script, `cloudflareinsights.com` beacon; cookieless visit counts), no framing; plus `nosniff`, `X-Frame-Options: DENY`, a referrer policy and a permissions policy.
 - **What Shopify receives:** the searches, country and filters, the ids in the cart when it is opened, and the visitor's IP address. The Details sheet says so.
 
 ## Tested
