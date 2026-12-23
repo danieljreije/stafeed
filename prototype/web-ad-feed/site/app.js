@@ -15,6 +15,7 @@ const MIN_STAY = 6000; // an ad stays at least this long before the feed moves o
 const MAX_STAY = 20000; // and at most this long, however long its video is
 const SKIP = 2000; // leaving sooner than this counts as "not for me"
 const CALM_AFTER = 3500; // controls fade once the Shopper has just been watching this long
+const VISIT = 30 * 60 * 1000; // back within this long and it is still the same visit
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -39,8 +40,19 @@ const cart = freshCart({ ...readSaved('likes'), ...readSaved('cart') }); // 'lik
 const cards = new WeakMap(); // ad element to its card
 const kinds = new WeakMap(); // ad element to its kind of product, when it has one
 const judged = new WeakSet(); // ads that already taught a skip or a watch
-const picks = new Set([readSaved('picks')].flat().filter((kind) => KINDS.has(kind))); // kinds picked by hand: they do not fade
-let taste = setLiked(cleanScores(readSaved('taste'), [...KINDS.keys()]), picks, true);
+let taste = cleanScores(readSaved('taste'), [...KINDS.keys()]); // what the feed has learned: saved, and it fades
+const stale = readSaved('picks'); // the first start sheet saved its picks for good, inside the scores: they go, once
+if (stale) {
+  taste = setLiked(taste, [stale].flat(), false);
+  writeSaved('taste', taste);
+  writeSaved('picks', null);
+}
+let visit = readSaved('visit'); // { at, picks }: when the Shopper was last here, and what they picked then
+const recent = () => Math.abs(Date.now() - visit?.at) < VISIT;
+const visiting = recent();
+// Kinds picked by hand, for this visit only. They are kept apart from the scores, so they end with the visit.
+const picks = new Set(visiting ? [visit.picks].flat().filter((kind) => KINDS.has(kind)) : []);
+const leaning = () => setLiked(taste, picks, true); // what the feed follows: the learned scores with the picks laid over
 let mode = null; // { search } or { like, title } replaces the category feed
 let queue = [];
 let cursors = new Map(); // mixed feed: where each search left off, or null when it ran out
@@ -116,7 +128,8 @@ function refill() {
   const open = [...KINDS].filter(([, { queries }]) => queries.some((query) => cursors.get(query) !== null));
   const lined = new Set(); // a favourite kind can be picked twice: give it a different search each time
   // Favourites lead each stretch, so the feed opens on something the Shopper likes and new things follow.
-  const lineup = pick(open.map(([kind]) => kind), taste, MIX).sort((a, b) => (taste[b] ?? 0) - (taste[a] ?? 0));
+  const scores = leaning();
+  const lineup = pick(open.map(([kind]) => kind), scores, MIX).sort((a, b) => (scores[b] ?? 0) - (scores[a] ?? 0));
   for (const kind of lineup) {
     const { cats, queries } = KINDS.get(kind);
     const fresh = queries.filter((query) => cursors.get(query) !== null && !lined.has(query));
@@ -327,6 +340,7 @@ function reason(source) {
   if (mode) return `You searched for "${mode.search}"`;
   if (prefs.cat) return `You chose ${CATEGORIES.find((c) => c.id === prefs.cat).name}`;
   const name = nameOf(source.kind);
+  if (picks.has(source.kind)) return `Your pick: ${name}`;
   return { like: `Your taste: ${name}`, skip: `Another try: ${name}`, '': `Something new: ${name}` }[stance(taste[source.kind])];
 }
 
@@ -378,7 +392,7 @@ function judge() {
 function signal(kind, name) {
   const next = learn(taste, kind, name);
   if (next === taste) return;
-  taste = setLiked(next, picks, true);
+  taste = next;
   writeSaved('taste', taste);
 }
 
@@ -649,13 +663,13 @@ clear.onclick = () => {
 
 // ---------- Your ad profile ----------
 
-let starting = false; // the sheet is the first-visit start: a few categories to tap, and the feed waits for it
-let tasteAtOpen = taste;
+let starting = false; // the sheet is the question that opens a visit: a few categories to tap, and the feed waits for it
+let changed = false; // something was tapped while the sheet was open
 
 function openProfile(start = false) {
   starting = start;
-  tasteAtOpen = taste;
-  $('h2', profileSheet).textContent = start ? 'What are you into?' : 'Your ad profile';
+  changed = false;
+  $('h2', profileSheet).textContent = start ? 'What are you into right now?' : 'Your ad profile';
   $('#p-note').hidden = $('#p-forget').hidden = start;
   $('#p-done').textContent = start ? 'Show me the ads' : 'Done';
   showProfile();
@@ -663,17 +677,20 @@ function openProfile(start = false) {
 }
 
 function showProfile() {
-  const named = (which) => Object.keys(taste).filter((kind) => stance(taste[kind]) === which)
+  const shown = leaning();
+  const learned = (which) => Object.keys(taste).filter((kind) => !picks.has(kind) && stance(taste[kind]) === which)
     .sort((a, b) => Math.abs(taste[b]) - Math.abs(taste[a])).map(nameOf).join(', ');
-  const likes = named('like');
-  const skips = named('skip');
-  $('.lead', profileSheet).textContent = starting ? 'Pick a few, or skip. The ads will find you either way.'
-    : [likes && `You like: ${likes}.`, skips && `You skip: ${skips}.`].filter(Boolean).join(' ')
+  const picked = [...picks].map(nameOf).join(', ');
+  const likes = learned('like');
+  const skips = learned('skip');
+  $('.lead', profileSheet).textContent = starting ? 'Pick a few for this visit, or skip. The ads will find you either way.'
+    : [picked && `Your picks for this visit: ${picked}.`, likes && `You like: ${likes}.`, skips && `You skip: ${skips}.`].filter(Boolean).join(' ')
       || 'Nothing yet. Watch a few ads, or tap what you like.';
 
   const set = (kinds, on) => {
     for (const kind of kinds) on ? picks.add(kind) : picks.delete(kind);
-    taste = setLiked(taste, kinds, on);
+    if (!on && !starting) taste = setLiked(taste, kinds, false); // the profile forgets a kind; the opening question only un-picks it
+    changed = true;
     savePicks();
     showProfile();
   };
@@ -694,13 +711,13 @@ function showProfile() {
   const focused = $$('.pick', box).indexOf(document.activeElement); // redrawing must not drop the keyboard's place
   box.replaceChildren(...(starting
     ? [row('What you are into', CATEGORIES.map((category) => {
-      const all = kindsOf(category).every((kind) => stance(taste[kind]) === 'like');
+      const all = kindsOf(category).every((kind) => picks.has(kind));
       return chip(category.name, all, () => set(kindsOf(category), !all));
     }))]
     : CATEGORIES.flatMap((category) => [
       Object.assign(document.createElement('h3'), { textContent: category.name }),
       row(category.name, kindsOf(category).map((kind) => {
-        const view = stance(taste[kind]);
+        const view = stance(shown[kind]);
         const pick = chip(view === 'skip' ? `${nameOf(kind)} (you skip)` : nameOf(kind), view === 'like', () => set([kind], !view));
         pick.classList.toggle('less', view === 'skip');
         return pick;
@@ -711,7 +728,13 @@ function showProfile() {
 
 function savePicks() {
   writeSaved('taste', taste);
-  writeSaved('picks', [...picks]);
+  saveVisit();
+}
+
+// The visit lasts until the Shopper has been away for a while: the time is set again whenever the page is left.
+function saveVisit() {
+  visit = { at: Date.now(), picks: [...picks] }; // kept here too, so a browser with storage off does not ask on every return
+  writeSaved('visit', visit);
 }
 
 $('#p-done').onclick = () => profileSheet.close();
@@ -719,6 +742,7 @@ $('#p-forget').onclick = () => {
   taste = {};
   liked = null;
   picks.clear();
+  changed = true;
   savePicks();
   showProfile();
 };
@@ -730,8 +754,14 @@ $('.profile', detailsSheet).onclick = () => {
 profileSheet.addEventListener('close', () => {
   const first = starting;
   starting = false;
-  if (first) writeSaved('started', true);
-  if (first || (taste !== tasteAtOpen && mixed())) restart(); // the mixed feed is the one that follows taste
+  if (first) {
+    saveVisit(); // answered or skipped: this visit is not asked again
+    if (picks.size && prefs.cat) { // a category kept from an earlier visit would hide what was just picked
+      Object.assign(prefs, { cat: '', sub: '' });
+      writeSaved('prefs', prefs);
+    }
+  }
+  if (first || (changed && mixed())) restart(); // the mixed feed is the one that follows taste
 });
 
 // ---------- Cart ----------
@@ -933,6 +963,13 @@ for (const sheet of $$('.sheet')) {
   };
 }
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden && round) saveVisit(); // not while the opening question is still unanswered
+  // Back after a long while in a page that stayed open: that is a new visit too, so the question comes again.
+  if (!document.hidden && round && !recent() && !$('dialog[open]')) {
+    picks.clear();
+    openProfile(true);
+    return;
+  }
   if (!active) return;
   if (document.hidden) pause(active);
   else if (!reducedMotion && !active.classList.contains('stopped')) play(active);
@@ -943,8 +980,8 @@ addEventListener('keydown', (event) => {
   event.preventDefault();
   feed.scrollBy({ top: step * feed.clientHeight, behavior: reducedMotion ? 'auto' : 'smooth' });
 });
-// On the first visit the feed waits for the start sheet, so the very first ads already follow the picks.
-if (readSaved('started')) restart();
+// Each visit opens with the question, and the feed waits for it, so the very first ads already follow the answer.
+if (visiting) restart();
 else {
   status.hidden = true; // nothing is loading yet
   showChrome();

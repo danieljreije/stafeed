@@ -201,14 +201,16 @@ assert.equal(setLiked(high, ['aa/Shoes'], true)['aa/Shoes'], 12, 'picking never 
 assert.deepEqual(setLiked(picked, [...fashion, 'ap/Cats'], false), {}, 'un-picking a kind forgets it');
 const share = pick(kinds, picked, 4000).filter((kind) => fashion.includes(kind)).length / 4000;
 assert.ok(share > 0.5 && share < 0.75, `one picked category fills ${Math.round(share * 100)}% of the picks`);
-// Picks last because the app sets them again after every signal; left alone they would fade away.
-let kept = picked;
+// Picks are laid over the learned scores, never saved into them: there they would fade away, and outlive the visit.
+let learned = { 'ap/Cats': -2 };
 let faded = picked;
 for (let i = 0; i < 150; i++) {
-  kept = setLiked(learn(kept, 'ap/Dogs', 'watched'), fashion, true);
+  learned = learn(learned, 'ap/Dogs', 'watched');
   faded = learn(faded, 'ap/Dogs', 'watched');
 }
-assert.ok(fashion.every((kind) => kept[kind] === 9 && stance(faded[kind]) === ''), 'a pick holds only while it is set again');
+const laid = setLiked(learned, fashion, true);
+assert.ok(fashion.every((kind) => laid[kind] === 9 && stance(faded[kind]) === ''), 'a pick holds only while it is laid over');
+assert.ok(fashion.every((kind) => !(kind in learned)), 'laying picks over leaves the learned scores as they were');
 
 // Countries
 assert.equal(countryOf('Asia/Beirut'), 'LB');

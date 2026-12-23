@@ -57,8 +57,8 @@ const SKIPS = -1.5; // from here down it says "you skip this": two quick swipes
 export const stance = (score = 0) => (score >= LIKES ? 'like' : score <= SKIPS ? 'skip' : '');
 
 // Scores after the Shopper sets kinds by hand: liked, or back to not known. Returns a new object.
-// Left alone, a hand-picked score fades to nothing in about a hundred ads, so the app keeps the list of picks
-// and sets them again after every signal. A pick lasts until the Shopper un-picks it.
+// Saved into the scores, a pick would fade to nothing in about a hundred ads and outlive the visit it was made for.
+// So the app keeps the picks apart and lays them over the learned scores each time it chooses ads.
 export function setLiked(scores, kinds, liked) {
   const next = { ...scores };
   for (const kind of kinds) {
