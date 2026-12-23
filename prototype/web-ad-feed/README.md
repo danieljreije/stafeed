@@ -49,7 +49,14 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 - **Taste.** The mixed feed (no category, search or "similar" chosen) learns on the device (`taste.js`). Each kind of product, such as Fashion > Shoes, has a score.
   - Opening the shop, adding to the cart, asking for similar and opening details raise it. Watching an ad through raises it a little. Swiping away within 2 seconds lowers it.
   - The next searches are picked by score. One pick in four ignores it, so the feed keeps its variety. Sometimes a slot goes to products like the last thing put in the cart.
-  - With one clear favourite, about 4 ads in 10 were that kind in a test. The scores are never sent anywhere, and "Forget what it learned" clears them.
+  - With one clear favourite, about 4 ads in 10 were that kind in a test. The scores are never sent anywhere.
+- **Personal feed (built 2026-12-19, live since 2026-12-23).** Three things on top of taste, all on the device:
+  - **Start.** The first visit asks "What are you into?" with the 13 categories, and can be skipped. The feed waits for it, so no search is sent before it closes. A picked category gives each of its kinds a score of 9.
+    - Measured over 20,000 picks: a category with one kind (Baby) gets 26% of the picks, one with five kinds (Fashion) 59%, two of those 72%, three 79%, five categories 88%. One pick in four stays random, so it never reaches 100%.
+    - Each stretch of the mixed feed now starts with the highest-scoring kinds. In the test, the first seven ads after the start were all picked kinds.
+    - Picks are kept in their own saved list and set again after every signal, so they last until un-picked. Without that, a simulated lean-back session took one picked category from 51% of the ads to 15% within 150 ads.
+  - **Why this ad.** Each ad has one line: "Your taste: Shoes", "Something new: Decor", "Another try: Tools" (a kind the Shopper skips), "You chose Fashion", "You searched for ...", or that it is like something they asked for or put in the cart. The Details sheet repeats it.
+  - **Your ad profile.** A sheet, opened from Browse or Details, that shows what the feed thinks: "You like", "You skip", and every kind as a chip. A tap likes a kind or forgets it. "Forget everything" wipes it. A kind counts as liked from a score of 2 (asking for similar ones, a cart add or a shop visit; opening Details alone is not enough), and as skipped after two quick swipes.
 - **Lean back.** When an ad has played through (at least 6 seconds, at most 20), the feed moves to the next one. It can be turned off under Playback. Controls fade after a few seconds of watching and return on any touch. While it plays, the page asks the browser to keep the screen on; pausing by hand lets it sleep again.
 - **Minimal screen.** Three controls on top (browse, place, cart) and three on each ad (cart, sound, more). Categories, filters, similar and share live in sheets.
 - **Cart.** Saved listings, kept on the device. Opening it asks Shopify for fresh price and stock. It is a list of links, not a checkout.
@@ -97,6 +104,7 @@ Everything from the catalog is written by thousands of sellers and treated as un
 - Auto-advance was checked there with scrolling forced to instant, because the hidden test pane draws no animation frames. Smooth auto-scroll itself has not been seen working.
 - Samsung S25 Ultra in Chrome over USB, by screenshot, on the version before taste and the minimal screen: both tabs, slideshows, swiping, double-tap, similar, the top of the filter sheet, the details sheet and the cart.
 - The current version on the Samsung: it loaded 12 local ads with one playing, read through Chrome's debugging port. Its look, the smooth auto-scroll and the keep-screen-on request were not seen, because the phone was locked.
+- The personal feed (2026-12-19), in the desktop app's browser pane at 375x812 and 320x568, served by `serve.py`: no catalog request before the start sheet closes, picks saved, first ads from the picked kinds, the line on the ad in every mode except the cart slot, the profile sheet (like, forget, skipped kinds, wipe, keyboard focus kept), picks holding at 9 after a signal, opening Details not counting as a like, tampered saved scores dropped, skipping the start with Escape, no sideways overflow, no CSP errors. Not seen on a real phone.
 - Not tested: a real iPhone, Firefox, Add to Home Screen, the native share menu, reduced motion, the 10-minute price expiry, screen readers, slow networks.
 
 ## Still open

@@ -48,3 +48,22 @@ export function cleanScores(saved, kinds) {
   }
   return scores;
 }
+
+const PICKED = 9; // a kind the Shopper picks by hand: about twenty times as likely as an untouched one
+const LIKES = 2; // from here up the profile says "you like this": asking for similar ones, a cart add or a shop visit. Opening the details alone is not enough.
+const SKIPS = -1.5; // from here down it says "you skip this": two quick swipes
+
+// What the profile says about one kind: 'like', 'skip' or '' for not known yet.
+export const stance = (score = 0) => (score >= LIKES ? 'like' : score <= SKIPS ? 'skip' : '');
+
+// Scores after the Shopper sets kinds by hand: liked, or back to not known. Returns a new object.
+// Left alone, a hand-picked score fades to nothing in about a hundred ads, so the app keeps the list of picks
+// and sets them again after every signal. A pick lasts until the Shopper un-picks it.
+export function setLiked(scores, kinds, liked) {
+  const next = { ...scores };
+  for (const kind of kinds) {
+    if (liked) next[kind] = Math.max(next[kind] ?? 0, PICKED);
+    else delete next[kind];
+  }
+  return next;
+}

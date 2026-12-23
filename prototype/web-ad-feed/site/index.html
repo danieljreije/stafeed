@@ -77,7 +77,9 @@
       <button type="button" class="ghost share">Share</button>
     </div>
     <h3>Why this ad?</h3>
-    <p>You opened an app made of ads, and we searched a shop catalog for <span class="topic"></span>. The feed shows more of the kinds of things you put in your cart or open, and fewer of the kinds you swipe past at once. That is the whole algorithm.</p>
+    <p class="reason"></p>
+    <p>You opened an app made of ads, and we searched a shop catalog for <span class="topic"></span>. The feed shows more of the kinds of things you pick, put in your cart or open, and fewer of the kinds you swipe past at once. About one pick in four is random, so you still see new things. That is the whole algorithm.</p>
+    <button type="button" class="ghost profile">See your ad profile</button>
     <p><span class="who"></span> did not pay for this, and Adfeed earns nothing if you buy. Adfeed is not affiliated with the seller or the brand. Products come from Shopify's catalog, and you buy on the seller's own site. Check the price and delivery there.</p>
     <p>Your cart, filters and what the feed has learned are saved only on this device, with no account. To load ads, your country, filters and the products in your cart are sent to Shopify. Photos and videos load from Shopify and its sellers, so they see your visit. Cloudflare, which hosts Adfeed, counts visits without cookies or anything that identifies you.</p>
     <a class="ghost feedback" href="https://wa.me/9613988148?text=Adfeed%20feedback%3A%20" target="_blank" rel="noopener">Send feedback on WhatsApp</a>
@@ -91,9 +93,9 @@
     <p class="hint">Both tabs only show products that deliver to this country. The tab with its name shows shops that Shopify lists as shipping from it, with photos as well as videos. That match is not exact.</p>
     <div id="f-groups"></div>
     <p class="hint">Price ranges are in US dollars, because that is how Shopify filters them. Shops may show another currency.</p>
-    <h3>What the feed has learned</h3>
-    <p class="hint">The feed leans toward the kinds of products you put in your cart or open. That is kept on this device.</p>
-    <button type="button" class="ghost" id="f-forget">Forget what it learned</button>
+    <h3>Your ad profile</h3>
+    <p class="hint">The feed leans toward the kinds of products you pick, put in your cart or open. See what it thinks you like, change it or wipe it. It is kept on this device.</p>
+    <button type="button" class="ghost" id="f-profile">See your ad profile</button>
     <div class="actions">
       <button type="button" class="solid" id="f-apply">Show ads</button>
       <button type="button" class="ghost" id="f-reset">Clear all</button>
@@ -109,6 +111,18 @@
     <p class="empty">Your cart is empty. Tap the bag on an ad, or double-tap the ad, to keep it here.</p>
   </dialog>
 
+  <dialog id="profile" class="sheet" aria-labelledby="profile-title">
+    <button type="button" class="close tool" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+    <h2 id="profile-title"></h2>
+    <p class="lead"></p>
+    <div id="p-groups"></div>
+    <p class="hint" id="p-note">Tap a kind to like it, or tap it again to forget it. This is all Adfeed knows about your taste. It is kept on this device and sent nowhere. What you pick stays until you tap it again. What the feed learns by itself fades with time.</p>
+    <button type="button" class="ghost" id="p-forget">Forget everything</button>
+    <div class="actions">
+      <button type="button" class="solid" id="p-done"></button>
+    </div>
+  </dialog>
+
   <template id="ad">
     <article class="ad">
       <img class="backdrop" alt="" referrerpolicy="no-referrer">
@@ -120,6 +134,7 @@
       <svg class="paused" aria-hidden="true"><use href="#i-play"/></svg>
       <div class="info">
         <p class="tag"><strong class="label"></strong> <span class="note"></span></p>
+        <p class="why"></p>
         <h2 class="title"></h2>
         <p class="money">
           <span class="price"></span> <s class="was"></s> <span class="off"></span>

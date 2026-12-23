@@ -1,7 +1,7 @@
 // Run: node prototype/web-ad-feed/catalog.test.mjs
 import assert from 'node:assert/strict';
 import { buildSearch, formatPrice, freshCart, toCard } from './site/catalog.js';
-import { cleanScores, learn, pick, weight } from './site/taste.js';
+import { cleanScores, learn, pick, setLiked, stance, weight } from './site/taste.js';
 import { CATEGORIES, KINDS, sourcesFor } from './site/taxonomy.js';
 import { COUNTRIES, countryOf } from './site/zones.js';
 
@@ -186,6 +186,29 @@ const always = (value) => () => value;
 assert.equal(pick(['a', 'b', 'c'], { c: 12 }, 1, always(0.999))[0], 'c', 'the top of the roll stays in range');
 assert.deepEqual(cleanScores({ 'aa/Shoes': 99, 'zz/Nope': 3, 'ap/Cats': 'x' }, kinds), { 'aa/Shoes': 12 });
 assert.deepEqual(cleanScores(null, kinds), {});
+// The profile: what the Shopper picks by hand, and what it says back.
+assert.equal(stance(), '');
+assert.equal(stance(learn({}, 'aa/Shoes', 'watched')['aa/Shoes']), '', 'one watched ad is not a taste yet');
+assert.equal(stance(learn({}, 'aa/Shoes', 'details')['aa/Shoes']), '', 'asking why an ad is here is not liking it');
+assert.equal(stance(learn({}, 'aa/Shoes', 'similar')['aa/Shoes']), 'like');
+assert.equal(stance(learn({}, 'ap/Cats', 'skip')['ap/Cats']), '', 'one quick swipe is not a verdict');
+assert.equal(stance(learn(learn({}, 'ap/Cats', 'skip'), 'ap/Cats', 'skip')['ap/Cats']), 'skip');
+const fashion = kinds.filter((kind) => kind.startsWith('aa/'));
+const picked = setLiked({ 'ap/Cats': -2 }, fashion, true);
+assert.ok(fashion.every((kind) => stance(picked[kind]) === 'like') && picked['ap/Cats'] === -2);
+assert.deepEqual(cleanScores(picked, kinds), picked, 'a hand-picked score is one the saved scores accept');
+assert.equal(setLiked(high, ['aa/Shoes'], true)['aa/Shoes'], 12, 'picking never lowers a score');
+assert.deepEqual(setLiked(picked, [...fashion, 'ap/Cats'], false), {}, 'un-picking a kind forgets it');
+const share = pick(kinds, picked, 4000).filter((kind) => fashion.includes(kind)).length / 4000;
+assert.ok(share > 0.5 && share < 0.75, `one picked category fills ${Math.round(share * 100)}% of the picks`);
+// Picks last because the app sets them again after every signal; left alone they would fade away.
+let kept = picked;
+let faded = picked;
+for (let i = 0; i < 150; i++) {
+  kept = setLiked(learn(kept, 'ap/Dogs', 'watched'), fashion, true);
+  faded = learn(faded, 'ap/Dogs', 'watched');
+}
+assert.ok(fashion.every((kind) => kept[kind] === 9 && stance(faded[kind]) === ''), 'a pick holds only while it is set again');
 
 // Countries
 assert.equal(countryOf('Asia/Beirut'), 'LB');
