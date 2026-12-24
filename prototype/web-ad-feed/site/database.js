@@ -86,7 +86,8 @@ export function cleanRules(rows) {
     const texts = [shop, word, category, currency, country].every((v) => v === null || (typeof v === 'string' && v.trim()));
     const prices = [price_over, price_under].every((v) => v === null || (Number.isFinite(v) && currency !== null));
     const some = [shop, word, category, price_over, price_under, country].some((v) => v !== null);
-    return texts && prices && some ? [rule] : [];
+    const spoken = word === null || (texts && words(word).trim()); // signs alone would match every title we do not know
+    return texts && prices && some && spoken ? [rule] : [];
   });
 }
 

@@ -41,7 +41,8 @@ alter table offers
 create table hide_rules (
   id bigint generated always as identity primary key,
   shop text check (btrim(shop) <> '' and shop !~ '://'),
-  word text check (btrim(word) <> ''),
+  -- Needs a letter or a digit: signs alone would match any empty title.
+  word text check (regexp_replace(lower(word), '[\u0001-\u002f\u003a-\u0060\u007b-\u00bf\u060c\u061b\u061f\u2000-\u206f\u3000-\u303f]+', '', 'g') <> ''),
   category text check (btrim(category) <> ''),
   price_over numeric check (price_over >= 0),
   price_under numeric check (price_under >= 0),
@@ -207,7 +208,7 @@ $$;
 
 -- ---------- Who may do what ----------
 
-revoke all on all tables in schema public from public, anon, authenticated;
+revoke all on all tables in schema public from public, anon, authenticated, service_role;
 revoke all on function start_ad_run(), save_ads(text, jsonb), finish_ad_run(text, text) from public, anon, authenticated;
 
 -- The page's public key: the ads that passed, and the rules it needs for live ads.

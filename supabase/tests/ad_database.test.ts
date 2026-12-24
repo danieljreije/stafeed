@@ -141,18 +141,18 @@ describe.each([false, true])('access (new tables open by default: %s)', (openDef
       await expect(as(db, 'anon', () => db.query(sql)), sql).rejects.toThrow(/permission denied for function/);
     }
   });
-});
 
-it('gives the job no right to switch a source on, change a rule or lift a ban', async () => {
-  for (const sql of [
-    'update sources set is_on = true',
-    "update sources set store_hosts = '{evil.example}'",
-    'update categories set prohibited = false',
-    "insert into hide_rules (word) values ('x')",
-    'delete from sources',
-  ]) {
-    await expect(as(db, 'service_role', () => db.query(sql)), sql).rejects.toThrow(/permission denied/);
-  }
+  it('gives the job no right to switch a source on, change a rule or lift a ban', async () => {
+    for (const sql of [
+      'update sources set is_on = true',
+      "update sources set store_hosts = '{evil.example}'",
+      'update categories set prohibited = false',
+      "insert into hide_rules (word) values ('x')",
+      'delete from sources',
+    ]) {
+      await expect(as(db, 'service_role', () => db.query(sql)), sql).rejects.toThrow(/permission denied/);
+    }
+  });
 });
 
 describe('an ad is hidden', () => {
@@ -233,7 +233,7 @@ describe('filter rules on stored ads', () => {
   });
 
   it('refuse a rule that would hide everything or could never match', async () => {
-    for (const values of ["(word) values ('')", "(note) values ('x')", '(price_over) values (5)', "(currency) values ('USD')",
+    for (const values of ["(word) values ('')", "(word) values ('-')", "(word) values ('!!!')", "(note) values ('x')", '(price_over) values (5)', "(currency) values ('USD')",
       "(shop) values ('https://a.com')", "(country) values ('Lebanon')", "(price_over, currency) values (5, 'usd')"]) {
       await expect(db.query(`insert into hide_rules ${values}`), values).rejects.toThrow(/check constraint/);
     }

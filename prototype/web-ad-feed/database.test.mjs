@@ -97,9 +97,14 @@ for (const { name, rule, ad, hidden } of cases) {
 }
 assert.ok(cases.length > 20);
 assert.equal(hides([], card, 'LB'), false, 'no rules, nothing hidden');
+// The feed asks about a whole search before it knows any ad: only a rule about its category or country may match.
+for (const rule of [{ word: 'gun' }, { word: '-' }, { shop: 'x' }, { price_under: 5, currency: 'USD' }, { price_over: 0, currency: 'USD' }, { category: 'Shoes', word: 'gun' }]) {
+  assert.equal(hides(cleanRules([rule]), { categories: ['aa', 'Fashion', 'Shoes'] }, 'LB'), false, JSON.stringify(rule));
+}
+assert.equal(hides(cleanRules([{ category: 'Shoes' }]), { categories: ['aa', 'Fashion', 'Shoes'] }, 'LB'), true);
 
 // A rule that is not understood hides nothing, instead of everything.
-for (const bad of [null, 'x', {}, { note: 'x' }, { word: 5 }, { word: ' ' }, { shop: 'a', word: {} }, { price_over: 5 }, { price_over: '5', currency: 'USD' }, { currency: 'USD' }]) {
+for (const bad of [null, 'x', {}, { note: 'x' }, { word: 5 }, { word: ' ' }, { word: '-' }, { word: '!!!' }, { shop: 'a', word: {} }, { price_over: 5 }, { price_over: '5', currency: 'USD' }, { currency: 'USD' }]) {
   assert.deepEqual(cleanRules([bad]), [], JSON.stringify(bad));
 }
 assert.deepEqual(cleanRules({}), []);

@@ -14,7 +14,7 @@ _Last updated: 2026-12-24_ · "Stafeed" and "Adfeed" are working names.
 - **Its self-checks run on every PR**, as steps inside the required check `format, analyze, test`: `Adfeed test`, `Adfeed test, ad database in the page`, `Ad database test` (who may read and change what) and `Daily ad job without secrets`.
 - **Database (#14, 2026-12-24):** the Supabase project `adfeed` (Europe) has the tables from `supabase/migrations/`, empty apart from the banned categories. With only the public key, reading and changing were all refused.
 - **Ad database (#88, 2026-12-24):** sources with an on/off switch, automatic checks, filter rules and a daily job (`.github/workflows/refresh-ads.yml`, 04:30 UTC, never a required check). The owner's steps are in the README under "The ad database". No source is approved, so nothing is stored yet. The migration `20261224000000_ad_database.sql` is **not applied to the real project yet**.
-- **Next, for the owner:** set up the ad database (4 steps in the README), #85 test with 20 people, #24 apply to Awin, #27 ask Shopify, #86 AdSense, #30 name and web address.
+- **Next, for the owner:** set up the ad database (5 steps in the README), #85 test with 20 people, #24 apply to Awin, #27 ask Shopify, #86 AdSense, #30 name and web address.
 - **Next, for an agent:** #79 free games, the first source for the ad database.
 
 ## Done (phone app)
@@ -303,7 +303,7 @@ _Last updated: 2026-12-24_ · "Stafeed" and "Adfeed" are working names.
 
 ## Verification
 - `dart format`, `flutter analyze` (no issues), `flutter test`: passing on Windows as of #10 merged with #15, #26 and the sample-pictures fix (#71).
-- Backend (`supabase/`): type check, lint, 147 tests passing as of #88.
+- Backend (`supabase/`): type check, lint, 148 tests passing as of #88.
 - Android: built and tested every night by the Nightly Android check (#39).
 
 ## Known gaps carried forward

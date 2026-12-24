@@ -65,6 +65,7 @@ No source is approved yet, so the list of sources is empty and no stored ad is s
    - `SUPABASE_SECRET_KEY` is the secret key. Never put it anywhere else.
 3. **Try the job.** On GitHub open **Actions**, **Refresh ads**, **Run workflow**. It should say "No source is on. Nothing to bring in."
 4. **Put the page live**, as in "How a change goes live" above.
+5. **Check it once.** Add a rule with `category` = `Fashion` (see below) and open the live page: no Fashion ads should come. Then delete the rule.
 
 Until step 1 is done, the database refuses the page. The page then works as it did before.
 
