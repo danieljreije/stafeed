@@ -153,7 +153,7 @@ describe('free games in the ad database', () => {
   });
 
   it('start switched off, and only stores count as stores', async () => {
-    const { rows } = await (await migratedDb()).query('select id, is_on, store_hosts, channel from sources');
+    const { rows } = await (await migratedDb()).query('select id, is_on, store_hosts, channel from sources where youtube_channel is null');
     expect(rows).toEqual([{ id: 'gamerpower', is_on: false, store_hosts: ['epicgames.com', 'steampowered.com', 'itch.io', 'gog.com'], channel: 'Free stuff' }]);
   });
 

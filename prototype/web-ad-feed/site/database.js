@@ -1,6 +1,7 @@
 // The ad database (#88): ads that passed its checks, and the owner's filter rules for the live Shopify ads.
 // It is an extra. When it is off, down, slow or refuses, both loads fail and the feed runs on live ads alone.
 import { formatPrice, isHttps, isMedia, majorUnits, text } from './catalog.js';
+import { filmOf } from './film.js';
 import { ALL_KINDS } from './taxonomy.js';
 
 // The one place for the address and key. This is the public key: it can only read, and only what the database lets
@@ -54,7 +55,8 @@ export function toStoredCard(row, now = Date.now()) {
   const media = (Array.isArray(row.media) ? row.media : []).filter((m) => isMedia(m?.url));
   const clip = media.find((m) => m.kind === 'video');
   const images = media.filter((m) => m.kind === 'image').slice(0, 5).map((m) => m.url);
-  if (!clip && !images.length) return null;
+  const film = (Array.isArray(row.media) ? row.media : []).map((m) => filmOf(m?.url)).find(Boolean) ?? null;
+  if (!clip && !images.length && !film) return null;
   const endsAt = row.ends_at ? Date.parse(row.ends_at) : Infinity;
   if (!(endsAt > now)) return null;
   return {
@@ -68,7 +70,8 @@ export function toStoredCard(row, now = Date.now()) {
     channel,
     category,
     kind: ALL_KINDS.find((kind) => kind.split('/')[1] === category),
-    credit: row.credit_url || null,
+    film, // the id of a YouTube video, which plays in YouTube's own player
+    credit: film ? `https://www.youtube.com/watch?v=${film}` : row.credit_url || null,
     earns: row.monetisation !== 'none',
     sent: row.from_shop === true, // the shop or maker sent it to us itself
     endsAt,
@@ -105,6 +108,9 @@ export function channelsOf(stored, current, now = Date.now()) {
 export function storedIn(channel, stored, seen, now = Date.now()) {
   return stored.filter((card) => (channel === FOR_YOU || card.channel === channel) && !seen.has(card.id) && card.endsAt > now);
 }
+
+// For You has at most 1 film in 5: true when a film may come after these cards, the ones really in the feed.
+export const filmFits = (before) => before.length >= 4 && !before.slice(-4).some((card) => card.film);
 
 // ---------- Filter rules ----------
 // The database applies the rules to stored ads itself (view `ad_status`). This is the same matching for live ads:

@@ -28,6 +28,10 @@ _Avoid_: Giveaway, freebie
 The Channel for ads that shops and makers send us themselves, for free. The owner checks the shop once. Each Ad earns Adfeed nothing and says that the shop or maker sent it.
 _Avoid_: Partners, advertisers, sponsored
 
+**Brand film**:
+A video from a Brand's own YouTube channel, played in YouTube's own player with a button to the Brand's store. The owner says yes once per Brand. It earns Adfeed nothing, and there is no deal with the Brand. Not a Brand Ad, which the Brand gives us.
+_Avoid_: Commercial, clip, YouTube ad
+
 **Product list**:
 The file with a shop's products that Adfeed reads every day, in the format of Google Merchant Center.
 _Avoid_: Feed (that is what the Shopper swipes), catalog

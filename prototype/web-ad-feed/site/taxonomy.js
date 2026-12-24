@@ -93,6 +93,7 @@ export const KINDS = new Map(CATEGORIES.flatMap((category) => category.subs.map(
 export const STORED_CATEGORIES = [
   { id: 'free', name: 'Free games', subs: [{ name: 'Free games' }] },
   { id: 'makers', name: 'New makers', subs: [{ name: 'New makers' }] }, // whatever shops and makers send us (#83)
+  { id: 'films', name: 'Brand films', subs: [{ name: 'Brand films' }] }, // from brands' YouTube channels (#80)
 ];
 export const kindsOf = (category) => category.subs.map((sub) => `${category.id}/${sub.name}`);
 export const ALL_KINDS = [...CATEGORIES, ...STORED_CATEGORIES].flatMap(kindsOf); // what taste can learn
