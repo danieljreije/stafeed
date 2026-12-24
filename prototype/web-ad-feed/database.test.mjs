@@ -1,9 +1,11 @@
 // Run: node prototype/web-ad-feed/database.test.mjs
 // The page's side of the ad database (#88): off, down, hostile rows, and the filter rules on live ads.
+// Also the rules page and "Report this ad" (#78), which hold for ads from the database and from Shopify.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { MEDIA_HOSTS, toCard } from './site/catalog.js';
 import { DATABASE, FOR_YOU, SHOPS, channelsOf, cleanRules, hides, loadAds, loadRules, narrowPrice, storedIn, toStoredCard } from './site/database.js';
+import { CONTACT, reportLink } from './site/report.js';
 import { ALL_KINDS } from './site/taxonomy.js';
 
 const here = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -137,6 +139,44 @@ for (const rule of [{ word: 'gun' }, { word: '-' }, { shop: 'x' }, { price_under
   assert.equal(hides(cleanRules([rule]), { categories: ['aa', 'Fashion', 'Shoes'] }, 'LB'), false, JSON.stringify(rule));
 }
 assert.equal(hides(cleanRules([{ category: 'Shoes' }]), { categories: ['aa', 'Fashion', 'Shoes'] }, 'LB'), true);
+
+// "Report this ad": the message says which ad it is, for a live ad, a stored one and a free game, whatever the shop wrote.
+const letter = (ad) => {
+  const url = reportLink(ad);
+  assert.ok(url.startsWith(`mailto:${CONTACT}?subject=`) && url.length < 2000, `${url.length} characters`);
+  assert.match(url, /^[\w:@.?=&%*-]+$/, 'nothing that a mail app could read as something else');
+  assert.ok(url.split('&').length === 2 && !url.includes('+'), 'only our own fields, and no + for a space');
+  return decodeURIComponent(url.split('&body=')[1]).split('\r\n');
+};
+const live = toCard({
+  id: 'gid://shopify/p/1',
+  title: 'Lamp & "shade"?\r\nSeller: Someone + co #1',
+  media: [{ type: 'image', url: 'https://cdn.shopify.com/a.jpg' }],
+  variants: [{ url: 'https://lamps.example/p?variant=1&_gsid=A%20b+c#top', seller: { name: 'Lamp\u0000House' } }],
+}, { photos: true });
+assert.deepEqual(letter(live), ['Ad: Lamp & "shade"? Seller: Someone + co #1', 'Seller: Lamp House', 'Link: https://lamps.example/p?variant=1&_gsid=A%20b+c#top', '', 'What is wrong with this ad?', '']);
+assert.deepEqual(letter(card).slice(0, 3), ['Ad: Desk lamp', 'Seller: Lamp House', 'Link: https://lamps.example/1']);
+assert.deepEqual(letter(free).slice(0, 2), ['Ad: Paper Boats', 'Seller: Epic Games Store']);
+assert.equal(letter(toStoredCard(row({ title: 'مصباح مكتب 台灯' })))[0], 'Ad: مصباح مكتب 台灯');
+for (const sign of ['x', '灯', '💡', 'م']) { // cards cut names at 200, which can leave half an emoji
+  const long = letter(toStoredCard(row({ title: `a${sign.repeat(500)}`, shop: `a${sign.repeat(500)}`, link: `https://lamps.example/${sign.repeat(5000)}` })));
+  assert.ok(long[0].startsWith(`Ad: a${sign.repeat(40)}`) && long[1].startsWith(`Seller: a${sign.repeat(20)}`) && long[2].startsWith('Link: https://lamps.example/'));
+}
+assert.ok(letter({ ...card, title: `${'a'.repeat(99)}\ud83d` })[0].startsWith('Ad: aaa'), 'half an emoji does not stop the report');
+
+// The rules page: our address without scripts, and every service the page may ask is named in the privacy part.
+const rulesPage = here('./site/rules.html');
+assert.deepEqual([...new Set(rulesPage.match(/[\w.+-]+@[\w.-]+\w/g))], [CONTACT], 'the same address as in report.js');
+assert.ok(!/<script|<style| style=|\son\w+=/i.test(rulesPage), 'no scripts, and nothing the security policy blocks');
+const names = { shopify: 'Shopify', supabase: 'Supabase', gamerpower: 'GamerPower', cloudflareinsights: 'Cloudflare' };
+const privacy = rulesPage.split('id="privacy"')[1];
+for (const [, host] of policies.join(' ').matchAll(/https:\/\/([^\s;]+)/g)) {
+  const name = names[host.split('.').at(-2)];
+  assert.ok(name && privacy.includes(`<strong>${name}</strong>`), `the privacy part of rules.html must say what ${host} receives`);
+}
+for (const [, id] of [here('./site/index.html'), rulesPage].join(' ').matchAll(/href="(?:rules\.html)?#([a-z]+)"/g)) {
+  assert.ok(rulesPage.includes(`id="${id}"`), `rules.html has a part ${id}`);
+}
 
 // A rule that is not understood hides nothing, instead of everything.
 for (const bad of [null, 'x', {}, { note: 'x' }, { word: 5 }, { word: ' ' }, { word: '-' }, { word: '!!!' }, { shop: 'a', word: {} }, { price_over: 5 }, { price_over: '5', currency: 'USD' }, { currency: 'USD' }]) {
