@@ -57,24 +57,116 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 
 "Report this ad" in Details opens a mail that is ready to send, with the ad's name, seller and link (`site/report.js`). The page itself sends nothing.
 
-**To change the contact address**, change it in these two files. A test fails when they differ.
+**To change the contact address**, change it in these three files. A test fails when they differ.
 
 1. `CONTACT` in `site/report.js`
 2. `site/rules.html`, under Contact: once in the link and once in the text. If the new address is not at Gmail, also change the sentence about Gmail under "When you write to us".
+3. `site/put-your-ad-here.html`, under "Write to us yourself": once in the link and once in the text.
 
 **The privacy text must stay true.** A test fails when the security policy allows a service that the page does not name. It cannot see a change in what we send to a service we already use, or what we save on the device. So when that changes, change the page too, and its date at the end.
+
+## Put your ad here (#83)
+
+`site/put-your-ad-here.html` is where a shop or maker offers us its ads. It asks a few questions and a yes to six points, and then opens a ready mail to us. The page sends nothing and saves nothing. Without scripts, or without a mail app, it says what to write and to which address. Browse, Details of such an ad, and the rules page link to it.
+
+- **The six points are a draft. No lawyer has checked them.** Keep each mail: it is the proof that the shop said yes. If you change the points, the old mails still hold the old words.
+- The words are only in the HTML file. The script takes them from there.
+- The mail link must stay under 2,000 characters, or Windows does nothing with it. A test checks this with the longest answers. An answer that is too long is refused with a message, not cut.
+- What we refuse is in three places: this page, `site/rules.html` and `supabase/functions/_shared/prohibited.ts`. A test compares them.
+
+### Say yes or no to a shop
+
+You look at a shop once. After that its ads come in by themselves.
+
+1. **It is theirs.** Do one of these two:
+   - They write to you from their shop's own address, such as `name@lamps.example` for `lamps.example`.
+   - You send them a small code, such as `adfeed-4821`, and they put it on a page of their site. For a maker on Steam or itch.io: in the text of the store page.
+2. **All six points say yes** in their mail. Point 5 (AI) may say no.
+3. **It is a real shop.** Open it. It has a name, a way to contact it, and prices. You can put something in the basket.
+4. **It sells what it shows.** Open three products from its list. Same thing, same price.
+5. **It sells nothing we refuse:** adults only, weapons and dangerous goods, tobacco and drugs, gambling, alcohol, medicine, finance, crypto, fake copies. If a shop sells mostly such things, say no. If it is only a few, the computer hides those whose category or adult mark says so. It understands English category names and Google's numbers. It does not look at titles.
+6. **Its list opens.** Paste the link of the product list in your browser. You should see text with products, not a shop page.
+7. **Where are its pictures?** Look at a picture link (`image_link`) in the list.
+   - On `cdn.shopify.com`: fine.
+   - Anywhere else: **a developer must first add that place to the code, and the page must go live again.** See step 3 of "Add a source". Until then the ads stay hidden.
+
+If one answer is no, say no. You need no reason.
+
+Do not write the name, mail or phone of a person at the shop on GitHub or in the database. They stay in your mail.
+
+### Add the shop
+
+1. In Supabase open **SQL Editor**. Paste this, change the parts in quotes, and press **Run**:
+
+   ```sql
+   insert into sources (id, name, store_hosts, channel, feed_url, ships_to) values (
+     'lamp-house',                          -- a short name: small letters, digits and -
+     'Lamp House',                          -- the shop's name, as people will see it
+     '{lamps.example}',                     -- its web address, without https:// and www
+     'New makers',                          -- always this
+     'https://lamps.example/products.xml',  -- the link of its product list
+     '{LB,US}'                              -- the countries it delivers to
+   );
+   ```
+
+   - `ships_to`: ask the shop, if you do not know. `{*}` means everywhere. Use it only for games and apps.
+   - The shop is still off.
+2. Open **Table Editor**, then `sources`. In its row change `is_on` to `true` and save.
+3. On GitHub open **Actions**, **Refresh ads**, **Run workflow**. After that it runs by itself every day.
+4. Look at its row in `sources` again:
+   - `last_problem` says why its list could not be read. Empty is good.
+   - `last_note` says when ads are hidden because the page does not load pictures from their place, and which place that is.
+5. In `ad_status` you see each ad, and why it is hidden.
+
+### A maker with one game or app
+
+A maker has no product list, so you make a small one. It then works like a shop.
+
+1. In Supabase open **Storage**. The first time, make a new bucket with the name `makers` and switch on **Public bucket**. Add no policies: then everyone can read it, and only you can change it.
+2. In the bucket make a folder for the maker, such as `paper-boats`. Put the picture in it, and the video (`.mp4`) if there is one. Keep a picture under 1 MB and a video under 10 MB: the free plan has 5 GB of traffic a month. Upload only what the maker sent you.
+3. Make a text file `list.csv` with these two lines, with your own links, and put it in the same folder. **Get URL** in Supabase gives the link of each file.
+
+   ```csv
+   id,title,link,image_link,video_link,price,availability
+   1,"Paper Boats, a calm game",https://store.steampowered.com/app/1,https://mjzqwnttjydlcjwaeqjn.supabase.co/storage/v1/object/public/makers/paper-boats/1.jpg,,4.99 USD,in_stock
+   ```
+
+   - Put quotes around a text with a comma in it. A price is always like `4.99 USD`. `0 USD` shows as Free.
+   - No video: leave its place empty, as above.
+4. Add the row as for a shop. `feed_url` is the link of `list.csv`, `ships_to` is `{*}`, and `store_hosts` is only the store in the link, such as `{store.steampowered.com}`.
+
+To add a second game of the same maker, add a line with another `id`.
+
+### Take down an ad or a shop
+
+- **One ad:** find it in `ad_status` and copy its `id`. In **Table Editor** open `products`, find that `id`, change `status` to `hidden` and save. It stays hidden, also after the next daily run and also when the shop sends it again. Do not delete the row: then it comes back the next day. If the shop gives the product a new number, it is a new ad. Then use a rule with a `word`.
+- **A whole shop:** in `sources` change its `is_on` to `false`. All its ads are gone at once, and stay away until you switch it on again.
+- A page that is already open keeps its ads until it is loaded again.
+- For a maker, delete its picture and video in Storage too, if they ask for it.
+
+### How the import works
+
+- It reads the format of Google Merchant Center: XML (RSS or Atom), or a table with tabs or commas. Meta takes the same fields. Checked against [Google's own pages](https://support.google.com/merchants/answer/7052112) on 2026-12-24.
+- **At most 100 products of a shop**, the first ones in its list. Each size or color of the same thing counts once.
+- **Price:** the sale price counts only while the sale lasts. A price that is not written like `15.00 USD` is not guessed: the product is left out. A price can be a day old.
+- **Not shown:** out of stock, preorder and backorder.
+- **Countries:** `ships_to` in the row. If the list names countries for a product, it is shown only in those that are in both.
+- **A broken list changes nothing.** That is a list that is cut off, empty, larger than 20 MB, compressed (`.gz`, `.zip`), not UTF-8 without saying so, or with fewer than half of the ads it had. The old ads stay for up to 3 days, and `last_problem` says what is wrong. If the shop really has fewer products now, the short list is taken after 3 days. A list that is cut to more than half cannot be told from a real one: those ads come back with the next good list.
+- One shop gets 10 minutes at most, so a slow one does not stop the others. If one shop fails, the job on GitHub turns red, but the others are done.
+- The job's log on GitHub is public. It never shows the link of a list, because that can hold a secret key. It does show product numbers.
 
 ## The ad database (#88)
 
 Ads from sources you said yes to are stored in Supabase. A computer checks them every day. The page shows only the ads that passed. Shopify's ads are never stored: they stay live, and only your filter rules touch them.
 
-One source is ready: GamerPower, for free games. It is switched off until you turn it on, so no stored ad is shown yet.
+One source is ready: GamerPower, for free games. It is switched off until you turn it on, so no stored ad is shown yet. Shops and makers can be added too, see above. There are none yet.
 
 ### Set it up (once, in this order)
 
-1. **Add the new tables.** On supabase.com open the project `adfeed`, then **SQL Editor**. There are two files. Do them one after the other, in this order. For each one: copy everything, paste it, press **Run**, and wait until it says it worked. Run each file only once.
+1. **Add the new tables.** On supabase.com open the project `adfeed`, then **SQL Editor**. There are three files. Do them one after the other, in this order. For each one: copy everything, paste it, press **Run**, and wait until it says it worked. Run each file only once.
    1. `supabase/migrations/20261224000000_ad_database.sql`
    2. `supabase/migrations/20261224120000_channels_free_games.sql`
+   3. `supabase/migrations/20261224180000_shop_feeds.sql`
    - Supabase may later warn that the views `ads` and `ad_status` are "security definer". That is on purpose: `ads` is the only door for the page.
 2. **Give the daily job its key.** In Supabase open **Project Settings**, then **API Keys**, and copy a **secret** key. On GitHub open this repo, then **Settings**, **Secrets and variables**, **Actions**, and add two secrets:
    - `SUPABASE_URL` is `https://mjzqwnttjydlcjwaeqjn.supabase.co`
@@ -84,7 +176,7 @@ One source is ready: GamerPower, for free games. It is switched off until you tu
 5. **Check it once.** Add a rule with `category` = `Fashion` (see below) and open the live page: no Fashion ads should come. Then delete the rule.
 6. **Switch on the free games** when you want them. See the next part.
 
-Until step 1 is done, the database refuses the page. The page then works as it did before.
+Until step 1 is done, with all three files, the database refuses the page. The page then works as it did before.
 
 ### Turn on free games
 
@@ -144,11 +236,13 @@ In **Table Editor** open `ad_status`. Each row is one stored ad. `why_hidden` sa
 | link leads to x.com, not to a store of this source | add `x.com` to `store_hosts` in `sources` if it is a right store |
 | link problem | the link is broken, too slow or not safe |
 | not seen for 3 days | the daily job stopped, or it could not read the source for 3 days |
-| offer has ended, out of stock, no picture or video, banned kind of product | what it says |
+| no picture or video | it has none, or they are in a place the page does not load from. Then `last_note` in `sources` names that place |
+| status is hidden | you took this ad down |
+| offer has ended, out of stock, banned kind of product | what it says |
 
-One more check happens in the page: it leaves out pictures and videos from a place it does not know.
+The page also leaves out pictures and videos from a place it does not know. If a new place is in the code but not live yet, `ad_status` can say an ad is shown when it is not.
 
-An ad that its source no longer sends is not in the list: the next daily run deletes it.
+An ad that its source no longer sends is not in the list: the next daily run deletes it. An ad you took down stays in it.
 
 In `sources`, `last_run_at` says when the job last ran, and `last_problem` says what went wrong.
 
@@ -163,6 +257,8 @@ In `sources`, `last_run_at` says when the job last ran, and `last_problem` says 
 - Ads of a source that is off are deleted by the job after 30 days.
 
 ### Add a source (for developers)
+
+A shop with a product list needs no code, only its row ("Add the shop" above), and step 3 when its pictures are in a new place.
 
 1. Write one adapter in `supabase/jobs/ad_import.ts` that returns its ads, and add it to `adapters`. Give banned products a banned category, so they stay hidden.
    - The job deletes what the adapter no longer returns. So it must return everything the source has today, or throw.
@@ -244,13 +340,14 @@ Everything from the catalog is written by thousands of sellers and treated as un
 
 - **No HTML injection.** Catalog and saved text only reach the page as text (`textContent`); there is no `innerHTML`, `eval` or URL-driven code.
 - **Links:** https only, with no user name or password hidden in them. They open the seller's site in a new tab with `rel=noopener`.
-- **Media:** photos and videos load only from the hosts in `MEDIA_HOSTS` (today `cdn.shopify.com` and `www.gamerpower.com`), in the code and in the Content-Security-Policy, so a seller cannot point the page at a tracker.
+- **Media:** photos and videos load only from the hosts in `MEDIA_HOSTS` (today `cdn.shopify.com`, `www.gamerpower.com` and our own Supabase project, for makers), in the code and in the Content-Security-Policy, so a seller cannot point the page at a tracker.
 - **Bad data is contained:** a malformed product is skipped on its own. Pages, text and the cart are capped in size.
 - **Saved data** (preferences, cart, taste) is checked field by field when read, so a tampered value cannot run code or reach another host.
 - **Headers** (`site/_headers`): a Content-Security-Policy that allows scripts only from the site, network calls only to `catalog.shopify.com` and the ad database, plus Cloudflare Web Analytics (`static.cloudflareinsights.com` script, `cloudflareinsights.com` beacon; cookieless visit counts), no framing; plus `nosniff`, `X-Frame-Options: DENY`, a referrer policy and a permissions policy.
 - **What Shopify receives:** the searches, country and filters, some product ids, and the visitor's IP address. The ids are those in the cart when it is opened, the ad that "similar" starts from, the last thing put in the cart, and each photo ad on screen or next to it. The rules page says so.
-- **The ad database:** the page has the public key, which can read the ads that passed and the rules that are on, and can change nothing. Tests check this as the real database roles. The secret key is only in GitHub's secrets.
+- **The ad database:** the page has the public key, which can read the ads that passed and the rules that are on, and can change nothing. It cannot read `sources`, where the links of product lists are. Tests check this as the real database roles. The secret key is only in GitHub's secrets.
 - **What GamerPower receives:** the visitor's IP address, when a picture of a free game loads. The rules page says so. The picture is asked for without the address of our page.
+- **Product lists of shops (#83)** are read only by the daily job, never by the page. Their links come from strangers, so the job follows them like every ad link: https only, never to a private address, with limits on time and size. The reader is our own small one, because the job installs no packages. It takes no DOCTYPE, so no entities of its own.
 - **What Supabase receives:** the visitor's country and IP address. We store nothing about visitors. Supabase keeps its own short request logs.
 
 ## Tested
@@ -273,6 +370,10 @@ Everything from the catalog is written by thousands of sellers and treated as un
   - Five real links were followed: Epic (2), itch.io, IndieGala, and one key on Alienware Arena.
   - Not tested: a real Steam or GOG link, the daily job on GitHub, and a real phone.
 - The rules page and reports (2026-12-24), in headless Chrome at 320x568, 390x844 and 1280x800, served by `serve.py`, with live Shopify ads and made-up free games: the report link of a live ad and of a free game, every button in Details and Browse within reach, and the rules page with scripts off. No mail was sent. Not tested: a real mail app, and a real phone.
+- "Put your ad here" and ads of shops (2026-12-24), in headless Chrome at 320x568, 390x844 and 1280x800, served by `serve.py`. The shops were made up, brought in by the real job code into a test database.
+  - The page: nothing filled in, one mistake, all filled in with an Arabic and Chinese name, the ready mail link, the text to copy, a change after that, and scripts off. The form saved nothing.
+  - The app: the New makers channel, the card and Details of a shop's ad and of a maker's free game, hostile text in a name, and Browse.
+  - Not tested: a real mail app, a real shop's list, the job on GitHub, the bucket in Supabase, a real phone.
 - Not tested: a real iPhone, Firefox, Add to Home Screen, the native share menu, reduced motion, the 10-minute price expiry, screen readers, slow networks.
 
 ## Still open

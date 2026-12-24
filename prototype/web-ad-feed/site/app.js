@@ -6,7 +6,7 @@ import { ALL_KINDS, CATEGORIES, COLORS, GENDERS, KINDS, PRICES, SIZES, STORED_CA
 import { COUNTRIES, countryOf } from './zones.js';
 
 const LABEL = { unpaid: 'UNPAID AD', earns: 'AD' };
-const LABEL_NOTE = { unpaid: 'Nobody paid us for this', earns: 'We may earn if you buy' };
+const LABEL_NOTE = { unpaid: 'Nobody paid us for this', earns: 'We may earn if you buy', sent: 'Nobody paid us. The shop or maker sent it' };
 const RULES_AGE = 30 * 60 * 1000; // then the rules and the stored ads are asked for again
 const PRICE_LIFETIME = 10 * 60 * 1000; // Shopify's limit for keeping a price.
 const SLIDE = 4500;
@@ -217,7 +217,9 @@ async function loadMore() {
   if (loading) return;
   if (!searches()) {
     const open = storedIn(channel, stored, seen);
+    const first = !$('.ad', feed);
     for (const card of open.slice(0, OWN_PAGE)) show(card);
+    if (first) feed.scrollTop = 0; // the browser can stay on the message that was alone here a moment ago
     if (open.length > OWN_PAGE) status.hidden = true;
     else showStatus($('.ad', feed) ? "You've seen everything here." : 'Nothing to show here right now.');
     if (!active) settle();
@@ -309,7 +311,7 @@ function render(card, source) {
   ad.classList.toggle('photos', !card.video);
   ad.setAttribute('aria-label', `${LABEL[pay]}: ${card.title}`);
   $('.label', ad).textContent = LABEL[pay];
-  $('.note', ad).textContent = LABEL_NOTE[pay];
+  $('.note', ad).textContent = LABEL_NOTE[card.sent && !card.earns ? 'sent' : pay];
   const why = reason(source, card); // said once, as it was when the ad was picked
   $('.why', ad).textContent = why;
   $('.title', ad).textContent = card.title;
@@ -368,7 +370,9 @@ function render(card, source) {
     $('.stored', detailsSheet).hidden = !card.stored;
     $('.priced', detailsSheet).hidden = Boolean(card.free);
     $('.free', detailsSheet).hidden = !card.free;
-    $('.finder', detailsSheet).textContent = card.from;
+    $('.sent', detailsSheet).hidden = !card.sent;
+    $('.sender', detailsSheet).textContent = card.from;
+    $('.finder', detailsSheet).textContent = card.sent ? `${card.from} offers this for free` : `${card.from} found this offer`;
     $('.unpaid', detailsSheet).hidden = Boolean(card.earns);
     $('.earns', detailsSheet).hidden = !card.earns;
     $('.similar', detailsSheet).onclick = () => {

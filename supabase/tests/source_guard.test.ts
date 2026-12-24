@@ -7,13 +7,17 @@ import { inMemorySource, offer, product } from './support/in_memory_source.ts';
 const query = { destinationCountry: 'GB', category: null, query: '' };
 
 describe('ad source boundary', () => {
-  it("lists the spec's prohibited categories", () => {
+  it("lists the prohibited categories of the spec and of #83", () => {
     expect([...PROHIBITED_CATEGORIES].sort()).toEqual([
       'adult',
+      'alcohol',
       'counterfeits',
+      'crypto',
       'dangerous-goods',
       'drugs',
+      'finance',
       'gambling',
+      'medicine',
       'tobacco',
       'weapons',
     ]);

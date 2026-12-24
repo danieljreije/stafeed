@@ -3,8 +3,10 @@
 // which of them are shown.
 
 import type { Availability, Category, Media, Monetisation, Money } from '../functions/_shared/domain.ts';
+import { isMedia } from '../../prototype/web-ad-feed/site/catalog.js';
 import { gamerPower } from './gamerpower.ts';
 import { followLink, reasonOf, type LinkResult } from './link_check.ts';
+import { shopFeed, type Shop } from './shop_feed.ts';
 
 /** One ad as a source hands it over: a Product with one Offer. */
 export interface ImportedAd {
@@ -37,15 +39,16 @@ export interface SourceAdapter {
   fetchAds(log: (line: string) => void): Promise<readonly ImportedAd[]>;
 }
 
-/** A new source is one adapter here plus one row in `sources`. */
+/** A new source is one adapter here plus one row in `sources`. A shop with a product list needs only the row. */
 export const adapters: readonly SourceAdapter[] = [gamerPower()];
 
 /** Calls a function of the ad database migration. */
 export type CallDatabase = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 
 const BATCH = 50;
-// shortcut: links are followed one by one, about 1 second each, so a source is cut at 1000 ads. Follow several at once when a source needs more.
+// shortcut: links are followed one by one, about 1 second each, so a source is cut at 1000 ads or 10 minutes. Follow several at once when a source needs more.
 const MAX_ADS = 1000;
+const MAX_TIME = 10 * 60_000; // the whole job has an hour, and one slow shop must not use it up
 
 /** True when every source that is on was brought in. */
 export async function refreshAds(
@@ -53,29 +56,39 @@ export async function refreshAds(
   log: (line: string) => void,
   sources: readonly SourceAdapter[] = adapters,
   follow: (link: string) => Promise<LinkResult> = followLink,
+  shopSource: (id: string, shop: Shop) => SourceAdapter = shopFeed,
 ): Promise<boolean> {
   const on = (await call('start_ad_run', {})) as string[];
   if (!on.length) log('No source is on. Nothing to bring in.');
   let ok = true;
   for (const id of on) {
     let problem: string | null = null;
+    let note: string | null = null;
     try {
-      const source = sources.find((s) => s.id === id);
-      if (!source) throw new Error('there is no code for this source yet');
+      const source = sources.find((s) => s.id === id) ?? (await shopOf(call, id, shopSource));
       const ads = await source.fetchAds(log);
+      const start = Date.now();
       if (ads.length > MAX_ADS) log(`${id}: sent ${ads.length} ads, only the first ${MAX_ADS} are used.`);
       const used = ads.slice(0, MAX_ADS);
       let skipped = 0;
+      let blank = 0;
+      const unknown = new Set<string>();
       for (let i = 0; i < used.length; i += BATCH) {
         const checked = [];
         for (const ad of used.slice(i, i + BATCH)) {
+          if (Date.now() - start > MAX_TIME) throw new Error('it took longer than 10 minutes, so it was stopped');
           const { finalHost, problem: linkProblem } = await follow(String(ad?.url));
-          checked.push({ ...ad, rights: source.rights, finalHost, linkProblem });
+          checked.push({ ...ad, ...knownMedia(ad, unknown), rights: source.rights, finalHost, linkProblem });
+          if (Array.isArray(ad?.media) && ad.media.length && !ad.media.some((m) => isMedia(m?.url))) blank++;
         }
         for (const line of (await call('save_ads', { p_source: id, p_ads: clean(checked) })) as string[]) {
           skipped++;
           log(`left out ${line}`);
         }
+      }
+      if (blank) {
+        note = `${blank} ads are hidden: their pictures are on ${[...unknown].slice(0, 5).join(', ')}, and the page does not load pictures from there. The README says how to add a place ("Add a source").`;
+        log(`${id}: ${note}`);
       }
       log(`${id}: ${used.length - skipped} ads saved, ${skipped} left out.`);
     } catch (error) {
@@ -83,9 +96,28 @@ export async function refreshAds(
       ok = false;
       log(`${id}: ${problem}`);
     }
-    await call('finish_ad_run', { p_source: id, p_problem: problem });
+    await call('finish_ad_run', { p_source: id, p_problem: problem, ...(note && { p_note: note }) });
   }
   return ok;
+}
+
+/** A source without its own code: a shop whose row says where its product list is. */
+async function shopOf(call: CallDatabase, id: string, shopSource: (id: string, shop: Shop) => SourceAdapter): Promise<SourceAdapter> {
+  const shop = (await call('shop_feed', { p_source: id })) as Shop | null;
+  if (!shop) throw new Error('there is no code for this source, and no feed_url in its row');
+  return shopSource(id, shop);
+}
+
+/** Only pictures and videos the page may load. `unknown` collects where the others are. */
+function knownMedia(ad: ImportedAd, unknown: Set<string>) {
+  if (!Array.isArray(ad?.media)) return {}; // the database says what is wrong with it
+  return {
+    media: ad.media.filter((m) => {
+      if (isMedia(m?.url)) return true;
+      unknown.add(URL.canParse(m?.url) ? new URL(m.url).origin : 'a broken address');
+      return false;
+    }),
+  };
 }
 
 /** Postgres refuses a whole batch over one NUL character or half an emoji, so those go. */

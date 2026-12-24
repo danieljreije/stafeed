@@ -92,6 +92,7 @@ export const KINDS = new Map(CATEGORIES.flatMap((category) => category.subs.map(
 // in the database; one whose category is not a kind here still shows, but teaches nothing.
 export const STORED_CATEGORIES = [
   { id: 'free', name: 'Free games', subs: [{ name: 'Free games' }] },
+  { id: 'makers', name: 'New makers', subs: [{ name: 'New makers' }] }, // whatever shops and makers send us (#83)
 ];
 export const kindsOf = (category) => category.subs.map((sub) => `${category.id}/${sub.name}`);
 export const ALL_KINDS = [...CATEGORIES, ...STORED_CATEGORIES].flatMap(kindsOf); // what taste can learn

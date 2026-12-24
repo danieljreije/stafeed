@@ -177,3 +177,16 @@ a.solid, a.ghost { display: inline-flex; align-items: center; justify-content: c
 .page p, .page ul { margin-bottom: 10px; color: var(--dim); }
 .page ul { display: grid; gap: 6px; padding-left: 18px; }
 .page strong { color: var(--ink); }
+
+/* Put your ad here: a form on such a page */
+.page ol { display: grid; gap: 6px; margin-bottom: 10px; padding-left: 22px; color: var(--dim); }
+.page .field { margin: 14px 0 0; }
+.page fieldset { min-width: 0; padding: 0; border: 0; }
+.page legend { padding: 0; color: var(--ink); }
+.page textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #ffffff0d; color: var(--ink); font: 14px/1.4 system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+.tick { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--ink); cursor: pointer; }
+.tick input { flex: none; width: 24px; height: 24px; accent-color: var(--accent); }
+.page .error { margin: 6px 0 10px; color: var(--sale); }
+.error:empty { display: none; }
+.page [aria-invalid="true"] { border-color: var(--sale); }
+.page .hint, .page .solid + p { margin-top: 8px; }

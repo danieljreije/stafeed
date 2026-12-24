@@ -12,7 +12,7 @@ export const DATABASE = {
 const TIMEOUT = 5000;
 const MAX_RULES = 500;
 // The newest ones; keeps a visit small on the free plan's 5 GB a month.
-// shortcut: all channels share this, ask per channel when one source can fill it.
+// All sources share this. `turn` takes the first ad of each, then the second of each, so none can fill it alone.
 const MAX_ADS = 60;
 
 async function read(table, params, { url, key }) {
@@ -33,9 +33,9 @@ export async function loadRules(database = DATABASE) {
 
 export async function loadAds(country, database = DATABASE) {
   const rows = await read('ads', {
-    select: 'id,source_name,channel,credit_url,title,shop,category,link,price_minor,currency,monetisation,media,ends_at',
+    select: 'id,source_name,channel,credit_url,title,shop,category,link,price_minor,currency,monetisation,media,ends_at,from_shop',
     ...(country && { ships_to: `cs.{${country}}` }),
-    order: 'added_at.desc',
+    order: 'turn.asc,added_at.desc',
     limit: MAX_ADS,
   }, database);
   return rows.slice(0, MAX_ADS).map((row) => toStoredCard(row)).filter(Boolean);
@@ -70,6 +70,7 @@ export function toStoredCard(row, now = Date.now()) {
     kind: ALL_KINDS.find((kind) => kind.split('/')[1] === category),
     credit: row.credit_url || null,
     earns: row.monetisation !== 'none',
+    sent: row.from_shop === true, // the shop or maker sent it to us itself
     endsAt,
     link: row.link,
     available: true,

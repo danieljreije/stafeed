@@ -11,7 +11,13 @@ import { followLink, httpsHop, type Hop } from './link_check.ts';
 
 const LIST = 'https://www.gamerpower.com/api/giveaways?type=game';
 const FREE_GAMES: Category = { id: 'free-games', label: 'Free games' };
-const STORES = { 'epicgames.com': 'Epic Games Store', 'steampowered.com': 'Steam', 'itch.io': 'itch.io', 'gog.com': 'GOG' };
+const STORES = {
+  'epicgames.com': 'Epic Games Store', 'steampowered.com': 'Steam', 'itch.io': 'itch.io', 'gog.com': 'GOG',
+  'play.google.com': 'Google Play', 'apps.apple.com': 'App Store',
+};
+/** The name of a store where many makers sell. */
+export const storeOf = (host: string): string | undefined =>
+  Object.entries(STORES).find(([store]) => host === store || host.endsWith(`.${store}`))?.[1];
 
 // People write the types and titles, and a key or a game extra is sometimes
 // listed as a full game. A real game with such a word in its name is lost too.
@@ -55,7 +61,7 @@ export function gamerPower(send: typeof fetch = fetch, hop: Hop = httpsHop, paus
             id: String(id),
             title: nameOf(String(title)),
             brand: 'Unknown', // GamerPower does not say who made the game
-            shop: Object.entries(STORES).find(([host]) => finalHost === host || finalHost.endsWith(`.${host}`))?.[1] ?? finalHost,
+            shop: storeOf(finalHost) ?? finalHost,
             category: categoryOf(`${title} ${item.description}`),
             price: { minorUnits: 0, currency: 'USD' },
             availability: 'in_stock',
