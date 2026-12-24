@@ -115,7 +115,7 @@ describe.each([false, true])('access (new tables open by default: %s)', (openDef
     for (const sql of ['delete from ads', "update ads set title = 'x'"]) {
       await expect(as(db, 'anon', () => db.query(sql)), sql).rejects.toThrow();
     }
-    for (const sql of ['select start_ad_run()', "select save_ads('lamps', '[]')", "select finish_ad_run('lamps', null)", "select shop_feed('lamps')"]) {
+    for (const sql of ['select start_ad_run()', "select save_ads('lamps', '[]')", "select finish_ad_run('lamps', null)", "select shop_feed('lamps')", "select brand_films('lamps')"]) {
       await expect(as(db, 'anon', () => db.query(sql)), sql).rejects.toThrow(/permission denied for function/);
     }
   });
@@ -126,6 +126,8 @@ describe.each([false, true])('access (new tables open by default: %s)', (openDef
       "update sources set store_hosts = '{evil.example}'",
       "update sources set feed_url = 'https://evil.example/', ships_to = '{*}'",
       "update sources set channel = 'x'",
+      "update sources set youtube_channel = 'UCaaaaaaaaaaaaaaaaaaaaaa'",
+      "update sources set store_url = 'https://evil.example/'",
       "insert into sources (id, name, is_on, store_hosts) values ('evil', 'Evil', true, '{evil.example}')",
       'update categories set prohibited = false',
       "insert into hide_rules (word) values ('x')",

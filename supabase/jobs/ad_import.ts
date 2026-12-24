@@ -4,6 +4,7 @@
 
 import type { Availability, Category, Media, Monetisation, Money } from '../functions/_shared/domain.ts';
 import { isMedia } from '../../prototype/web-ad-feed/site/catalog.js';
+import { brandFilms, type Brand } from './brand_films.ts';
 import { gamerPower } from './gamerpower.ts';
 import { followLink, reasonOf, type LinkResult } from './link_check.ts';
 import { shopFeed, type Shop } from './shop_feed.ts';
@@ -30,16 +31,21 @@ export interface ImportedAd {
   readonly media: readonly Media[];
 }
 
-export interface SourceAdapter {
+/** A film (#80) has no price. */
+export type UnpricedAd = Omit<ImportedAd, 'price'>;
+
+export interface SourceAdapter<Ad extends UnpricedAd = ImportedAd> {
   /** The same id as its row in the table `sources`. */
   readonly id: string;
   /** Why we may show these ads; kept with every picture and video. */
   readonly rights: string;
+  /** What its ads may show, when that is not a picture or video from the page's own list. */
+  readonly mayShow?: (url: string) => boolean;
   /** Everything the source offers today; what is missing gets deleted. Throw when it cannot be read. */
-  fetchAds(log: (line: string) => void): Promise<readonly ImportedAd[]>;
+  fetchAds(log: (line: string) => void): Promise<readonly Ad[]>;
 }
 
-/** A new source is one adapter here plus one row in `sources`. A shop with a product list needs only the row. */
+/** A new source is one adapter here plus one row in `sources`. A shop with a product list needs only the row, and so does a brand with films. */
 export const adapters: readonly SourceAdapter[] = [gamerPower()];
 
 /** Calls a function of the ad database migration. */
@@ -57,6 +63,7 @@ export async function refreshAds(
   sources: readonly SourceAdapter[] = adapters,
   follow: (link: string) => Promise<LinkResult> = followLink,
   shopSource: (id: string, shop: Shop) => SourceAdapter = shopFeed,
+  filmSource: (id: string, brand: Brand, follow: (link: string) => Promise<LinkResult>) => SourceAdapter<UnpricedAd> = (id, brand) => brandFilms(id, brand, { follow }),
 ): Promise<boolean> {
   const on = (await call('start_ad_run', {})) as string[];
   if (!on.length) log('No source is on. Nothing to bring in.');
@@ -65,7 +72,8 @@ export async function refreshAds(
     let problem: string | null = null;
     let note: string | null = null;
     try {
-      const source = sources.find((s) => s.id === id) ?? (await shopOf(call, id, shopSource));
+      const source = sources.find((s) => s.id === id) ?? (await sourceOf(call, id, shopSource, (brand) => filmSource(id, brand, follow)));
+      const mayShow = source.mayShow ?? isMedia;
       const ads = await source.fetchAds(log);
       const start = Date.now();
       if (ads.length > MAX_ADS) log(`${id}: sent ${ads.length} ads, only the first ${MAX_ADS} are used.`);
@@ -73,13 +81,15 @@ export async function refreshAds(
       let skipped = 0;
       let blank = 0;
       const unknown = new Set<string>();
+      const links = new Map<string, LinkResult>(); // the films of a brand mostly lead to the same page
       for (let i = 0; i < used.length; i += BATCH) {
         const checked = [];
         for (const ad of used.slice(i, i + BATCH)) {
           if (Date.now() - start > MAX_TIME) throw new Error('it took longer than 10 minutes, so it was stopped');
-          const { finalHost, problem: linkProblem } = await follow(String(ad?.url));
-          checked.push({ ...ad, ...knownMedia(ad, unknown), rights: source.rights, finalHost, linkProblem });
-          if (Array.isArray(ad?.media) && ad.media.length && !ad.media.some((m) => isMedia(m?.url))) blank++;
+          const { finalHost, problem: linkProblem } = links.get(ad?.url) ?? (await follow(String(ad?.url)));
+          links.set(ad?.url, { finalHost, problem: linkProblem });
+          checked.push({ ...ad, ...knownMedia(ad, mayShow, unknown), rights: source.rights, finalHost, linkProblem });
+          if (Array.isArray(ad?.media) && ad.media.length && !ad.media.some((m) => mayShow(m?.url))) blank++;
         }
         for (const line of (await call('save_ads', { p_source: id, p_ads: clean(checked) })) as string[]) {
           skipped++;
@@ -101,19 +111,26 @@ export async function refreshAds(
   return ok;
 }
 
-/** A source without its own code: a shop whose row says where its product list is. */
-async function shopOf(call: CallDatabase, id: string, shopSource: (id: string, shop: Shop) => SourceAdapter): Promise<SourceAdapter> {
+/** A source without its own code: its row says where a shop's product list or a brand's films are. */
+async function sourceOf(
+  call: CallDatabase,
+  id: string,
+  shopSource: (id: string, shop: Shop) => SourceAdapter,
+  filmSource: (brand: Brand) => SourceAdapter<UnpricedAd>,
+): Promise<SourceAdapter<UnpricedAd>> {
   const shop = (await call('shop_feed', { p_source: id })) as Shop | null;
-  if (!shop) throw new Error('there is no code for this source, and no feed_url in its row');
-  return shopSource(id, shop);
+  if (shop) return shopSource(id, shop);
+  const brand = (await call('brand_films', { p_source: id })) as Brand | null;
+  if (!brand) throw new Error('there is no code for this source, and no feed_url in its row');
+  return filmSource(brand);
 }
 
 /** Only pictures and videos the page may load. `unknown` collects where the others are. */
-function knownMedia(ad: ImportedAd, unknown: Set<string>) {
+function knownMedia(ad: UnpricedAd, mayShow: (url: string) => boolean, unknown: Set<string>) {
   if (!Array.isArray(ad?.media)) return {}; // the database says what is wrong with it
   return {
     media: ad.media.filter((m) => {
-      if (isMedia(m?.url)) return true;
+      if (mayShow(m?.url)) return true;
       unknown.add(URL.canParse(m?.url) ? new URL(m.url).origin : 'a broken address');
       return false;
     }),
@@ -156,8 +173,9 @@ export async function main(
     log('The ad database is not set up: SUPABASE_URL or SUPABASE_SECRET_KEY is missing. Nothing was done.');
     return 0;
   }
+  const films = (id: string, brand: Brand) => brandFilms(id, brand, { key: env.YOUTUBE_API_KEY ?? '', send });
   try {
-    return (await refreshAds(supabaseCall(address, key, send), log)) ? 0 : 1;
+    return (await refreshAds(supabaseCall(address, key, send), log, adapters, followLink, shopFeed, films)) ? 0 : 1;
   } catch (error) {
     log(`Could not use the ad database: ${reasonOf(error)}`);
     log('If Supabase paused the project, open it on supabase.com and choose Restore.');

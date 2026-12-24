@@ -6,3 +6,7 @@ declare module '*/site/catalog.js' {
   export const digitsOf: (currency: string) => number;
   export const isMedia: (url: unknown) => boolean;
 }
+declare module '*/site/film.js' {
+  export const PLAYER: string;
+  export const filmOf: (url: unknown) => string | null;
+}

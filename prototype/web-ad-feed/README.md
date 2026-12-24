@@ -155,18 +155,103 @@ To add a second game of the same maker, add a line with another `id`.
 - One shop gets 10 minutes at most, so a slow one does not stop the others. If one shop fails, the job on GitHub turns red, but the others are done.
 - The job's log on GitHub is public. It never shows the link of a list, because that can hold a secret key. It does show product numbers.
 
+## Brand films (#80)
+
+Films from a brand's own YouTube channel, in the channel **Brand films** and now and then in For You. They play in YouTube's own player. The button goes to the brand's store.
+
+**No brand is approved.** Ten are proposed in `sources`, and all are off. A proposal is not a deal with the brand, and not a yes. The brands do not know about it. While all are off, the page is as before, and the job asks YouTube nothing.
+
+### Before the first brand: three questions for you
+
+Read YouTube's own pages, or ask YouTube or a lawyer. We are not sure about these:
+
+1. **Asking people first.** YouTube's [rules](https://developers.google.com/youtube/terms/developer-policies) say that people must agree to a privacy policy before they use such films. In Europe, Google also asks for a yes before data is kept on a device. Our rules page says what YouTube gets, but the page has no question to say yes to. Decide if it needs one.
+2. **How we talk to the player.** YouTube writes down its own script for this. We do not load that script, because then YouTube's code would run in our page. Instead we send the player small messages, and start it without sound (`mute=1`). Both work, but YouTube does not write them down, and its rules ask for permission for such things. If YouTube says no, or changes them, a developer can load the script: only `site/film.js` and the security policy change. While the messages do not work, films are skipped after 20 seconds.
+3. **Choosing by title.** Films with words like "interview" or "how to" in the title are left out. YouTube's rules do not like it when a site guesses what a video is about. We only leave out, and show no guess to anyone.
+
+### Turn it on
+
+1. **Add the table changes**: file 4 in "Set it up" below.
+2. **Get a YouTube key.** You do this yourself, because you agree to Google's terms with it. It is free.
+   1. Open [console.cloud.google.com](https://console.cloud.google.com), sign in and make a new project, for example `adfeed`. Use it only for this.
+   2. Search for **YouTube Data API v3** and press **Enable**.
+   3. Open **APIs & Services**, **Credentials**, **Create credentials**, **API key**.
+   4. In the key's settings, under **API restrictions**, choose **Restrict key** and only **YouTube Data API v3**.
+   5. On GitHub open **Settings**, **Secrets and variables**, **Actions**, and add the secret `YOUTUBE_API_KEY`. Never put the key anywhere else.
+3. **Put the page live**, as in "How a change goes live". Do this before you say yes to a brand.
+4. **Say yes to a brand.** Look at its channel and its store once. In Supabase open **Table Editor**, then `sources`. In its row change `is_on` to `true` and save.
+5. On GitHub open **Actions**, **Refresh ads**, **Run workflow**. It should say how many ads it saved. After that it runs every day.
+
+If the key is missing while a brand is on, the job turns red and says so. Without a brand it stays quiet.
+
+### The proposed brands
+
+Read on 2026-12-24. Each channel is the one the brand's own site links to. The countries are only those the brand names itself, so a brand may deliver to more. The full lists, channel ids and pages are in `supabase/migrations/20261224210000_brand_films.sql`.
+
+| Brand | Sells | Delivers to | Read on |
+|---|---|---|---|
+| Bellroy | bags, wallets | everywhere | bellroy.com/customer-care/shipping-delivery |
+| Gymshark | sports clothes | 43 countries, not Lebanon | support.gymshark.com, "Delivery information" |
+| Nothing | phones, earbuds | 49 countries | the list in nothing.tech/pages/shipping-policy. It is from 2021. Russia is on it, and we left it out |
+| Secretlab | chairs, desks | US | secretlab.co/pages/faq |
+| AeroPress | coffee makers | US, Canada | aeropress.com/pages/shipping-policy |
+| Keychron | keyboards | 9 countries | www.keychron.com/policies/shipping-policy |
+| Fairphone | phones | 31 countries in Europe | the country list on www.fairphone.com |
+| Cotopaxi | outdoor clothes | US | www.cotopaxi.com/pages/shipping |
+| Satechi | computer accessories | US | satechi.com/pages/shipping-delivery |
+| Ember | mugs that stay warm | US | ember.com/pages/shipping |
+
+In Lebanon, only Bellroy would show.
+
+### Add another brand
+
+Find the channel's id: open the channel on YouTube, open its description, then **Share channel** and **Copy channel ID**. It starts with `UC`. Then run this in the **SQL Editor**, with your own values:
+
+```sql
+insert into sources (id, name, channel, store_hosts, store_url, youtube_channel, ships_to) values (
+  'lamp-films',                 -- a short name: small letters, digits and -
+  'Lamp House',                 -- the brand's name, as people will see it
+  'Brand films',                -- always this
+  '{lamps.example}',            -- its own store, without https:// and www
+  'https://lamps.example/',     -- where the button goes when the film names no product
+  'UCxxxxxxxxxxxxxxxxxxxxxx',   -- the id of its YouTube channel
+  '{LB,US}'                     -- the countries it delivers to, or {*} for everywhere
+);
+```
+
+It is off until you change `is_on`. Say no to brands of things we refuse, and to brands for children.
+
+### Take down a film or a brand
+
+- **A brand:** change its `is_on` to `false`. All its films are gone at once.
+- **One film:** the same as one ad, see "Take down an ad or a shop" above. A report names the film's YouTube link. To find it by that link, look in `ad_status` for the 11 signs after `v=` in the column `media`.
+
+### How it works
+
+- **Three questions a day per brand** to the YouTube Data API: the channel, its 50 newest videos, and facts about those. Each costs 1 unit, and 10,000 a day are free.
+- **Shown:** at most the 20 newest that are public, may play on other sites, are 6 seconds to 3 minutes long, and play in a country the store delivers to. **Not shown:** live streams and premieres, videos made for kids, videos for adults only, and titles that sound like an interview, a lesson or a review. That list has only English words.
+- **The button** goes to a product when the film's text links to one in the brand's own store (`/products/...`) and that page is still there. Else it goes to `store_url`. Most films will open the store, not the exact product.
+- **Private until needed.** The player loads only when its card is in place, with nothing over it. Then YouTube gets the visitor's data, not before. There is never more than one player. It goes away when the card moves, a sheet opens or the tab is hidden, and starts again at the beginning. It starts without sound. With "reduce motion" on the device it waits for a tap.
+- **Nothing is on top of the player**, because YouTube does not allow it. Touches on it are YouTube's. People swipe above or below it, or use the arrow button. The player is never smaller than 200 by 200. When there is no room, the card says so.
+- **For You:** at most 1 film in any 5 ads. A filter, category or search leaves films out.
+- **A film that does not play** is skipped, and does not come back until the list is loaded again. A player that says nothing for 20 seconds counts as broken, so on a very slow line a good film can be skipped.
+- **YouTube's 30 days.** Its data may be kept for 30 days at most. The job renews it daily and deletes it after 28 days, also when a brand is off. Of a film you took down only our own note stays, without its title or address, so it cannot come back. **This needs the daily job.** If the job stops for good, run `select start_ad_run();` in the SQL Editor, or delete the brand's row.
+- `price_under` rules do not hide films, because a film has no price. To hide all films with a rule, use `category` = `Brand films`.
+- The tests use made-up answers in the shape YouTube describes. **Nobody has run the job with a real key yet.**
+
 ## The ad database (#88)
 
 Ads from sources you said yes to are stored in Supabase. A computer checks them every day. The page shows only the ads that passed. Shopify's ads are never stored: they stay live, and only your filter rules touch them.
 
-One source is ready: GamerPower, for free games. It is switched off until you turn it on, so no stored ad is shown yet. Shops and makers can be added too, see above. There are none yet.
+One source is ready: GamerPower, for free games. It is switched off until you turn it on, so no stored ad is shown yet. Shops, makers and brands with films can be added too, see above. There are none yet.
 
 ### Set it up (once, in this order)
 
-1. **Add the new tables.** On supabase.com open the project `adfeed`, then **SQL Editor**. There are three files. Do them one after the other, in this order. For each one: copy everything, paste it, press **Run**, and wait until it says it worked. Run each file only once.
+1. **Add the new tables.** On supabase.com open the project `adfeed`, then **SQL Editor**. There are four files. Do them one after the other, in this order. For each one: copy everything, paste it, press **Run**, and wait until it says it worked. Run each file only once.
    1. `supabase/migrations/20261224000000_ad_database.sql`
    2. `supabase/migrations/20261224120000_channels_free_games.sql`
    3. `supabase/migrations/20261224180000_shop_feeds.sql`
+   4. `supabase/migrations/20261224210000_brand_films.sql`
    - Supabase may later warn that the views `ads` and `ad_status` are "security definer". That is on purpose: `ads` is the only door for the page.
 2. **Give the daily job its key.** In Supabase open **Project Settings**, then **API Keys**, and copy a **secret** key. On GitHub open this repo, then **Settings**, **Secrets and variables**, **Actions**, and add two secrets:
    - `SUPABASE_URL` is `https://mjzqwnttjydlcjwaeqjn.supabase.co`
@@ -176,13 +261,13 @@ One source is ready: GamerPower, for free games. It is switched off until you tu
 5. **Check it once.** Add a rule with `category` = `Fashion` (see below) and open the live page: no Fashion ads should come. Then delete the rule.
 6. **Switch on the free games** when you want them. See the next part.
 
-Until step 1 is done, with all three files, the database refuses the page. The page then works as it did before.
+Until step 1 is done, with all four files, the database refuses the page. The page then works as it did before.
 
 ### Turn on free games
 
 1. In Supabase open **Table Editor**, then the table `sources`. In the row `gamerpower`, change `is_on` to `true` and save.
 2. On GitHub open **Actions**, **Refresh ads**, **Run workflow**. It should say how many ads it saved. After that it runs by itself every day.
-3. Open the live page. Under the country there are now three channels: **For You**, **Shops** and **Free stuff**.
+3. Open the live page. Under the country there are now channels: **For You**, **Shops** and **Free stuff**.
 
 Good to know:
 
@@ -254,11 +339,11 @@ In `sources`, `last_run_at` says when the job last ran, and `last_problem` says 
 - Supabase pauses a free project after a week without use. The daily job should prevent that. If it happens, open the project and press **Restore**.
 - GitHub stops daily jobs in a repo with no activity for 60 days. The ads then hide by themselves after 3 days.
 - If only GamerPower is down, the rest works. The free games we have stay until they end, for 3 days at most.
-- Ads of a source that is off are deleted by the job after 30 days.
+- Ads of a source that is off are deleted by the job after 30 days. Films from YouTube after 28.
 
 ### Add a source (for developers)
 
-A shop with a product list needs no code, only its row ("Add the shop" above), and step 3 when its pictures are in a new place.
+A brand with films needs only its row ("Add another brand" above). A shop with a product list needs its row ("Add the shop" above), and step 3 when its pictures are in a new place.
 
 1. Write one adapter in `supabase/jobs/ad_import.ts` that returns its ads, and add it to `adapters`. Give banned products a banned category, so they stay hidden.
    - The job deletes what the adapter no longer returns. So it must return everything the source has today, or throw.

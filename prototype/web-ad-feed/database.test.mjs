@@ -1,10 +1,11 @@
 // Run: node prototype/web-ad-feed/database.test.mjs
 // The page's side of the ad database (#88): off, down, hostile rows, and the filter rules on live ads.
-// Also the rules page and "Report this ad" (#78), which hold for ads from the database and from Shopify, and "Put your ad here" (#83).
+// Also brand films (#80), the rules page and "Report this ad" (#78), which hold for ads from the database and from Shopify, and "Put your ad here" (#83).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { MEDIA_HOSTS, toCard } from './site/catalog.js';
-import { DATABASE, FOR_YOU, SHOPS, channelsOf, cleanRules, hides, loadAds, loadRules, narrowPrice, storedIn, toStoredCard } from './site/database.js';
+import { DATABASE, FOR_YOU, SHOPS, channelsOf, cleanRules, filmFits, hides, loadAds, loadRules, narrowPrice, storedIn, toStoredCard } from './site/database.js';
+import { PLAYER, filmOf, startFilm, stopFilm } from './site/film.js';
 import { CONTACT, SUBJECT, missing, offerLines, offerLink, reportLink } from './site/report.js';
 import { ALL_KINDS } from './site/taxonomy.js';
 
@@ -34,6 +35,15 @@ for (const policy of policies) {
   assert.ok(allowed('connect-src').includes(DATABASE.url), 'the page may reach the database');
   for (const host of MEDIA_HOSTS) assert.ok(allowed('img-src').includes(`https://${host}`) && allowed('media-src').includes(`https://${host}`), host);
 }
+// Both say the same, but for two rules a page cannot set about itself. The player may be shown, and no script of YouTube's may run.
+const partsOf = (policy) => policy.split(';').map((part) => part.trim()).filter((part) => !/^(object-src|frame-ancestors) 'none'$/.test(part));
+assert.deepEqual(partsOf(policies[0]), partsOf(policies[1]));
+for (const policy of policies) {
+  assert.deepEqual(partsOf(policy).filter((part) => /youtube|google|frame-src/.test(part)), [`frame-src ${PLAYER}`], 'one host, for frames only');
+  assert.ok(partsOf(policy).includes("script-src 'self' https://static.cloudflareinsights.com"));
+}
+assert.match(here('./site/_headers'), /Referrer-Policy: strict-origin-when-cross-origin/, 'without the address of the page YouTube plays nothing');
+assert.ok(!/autoplay|fullscreen/.test(here('./site/_headers')), 'the player may start by itself');
 assert.ok(!DATABASE.key || DATABASE.key.startsWith('sb_publishable_'), 'only ever the public key');
 
 // Off, down, refusing: no request without a key, and every failure is a rejection the page ignores.
@@ -114,6 +124,103 @@ for (const other of [false, null, undefined, 'x']) assert.equal(toStoredCard(row
 assert.ok(toStoredCard(row({ media: [{ kind: 'image', url: `${DATABASE.url}/storage/v1/object/public/makers/boats/1.jpg` }] })), 'our own storage may hold a picture');
 assert.equal(toStoredCard(row({ media: [{ kind: 'image', url: 'https://other.supabase.co/storage/v1/object/public/a.jpg' }] })), null, 'not that of others');
 
+// Brand films (#80): only YouTube's own player address makes one, it has no price, and its link back is the video.
+const embed = (id) => `https://www.youtube-nocookie.com/embed/${id}`;
+const filmRow = (extra = {}) => row({ id: 'lamps:f1', channel: 'Brand films', category: 'Brand films', price_minor: null, currency: null,
+  media: [{ kind: 'video', url: embed('M7lc1UVf-VE'), poster_url: null }], ...extra });
+const brandFilm = toStoredCard(filmRow());
+assert.equal(brandFilm.film, 'M7lc1UVf-VE');
+assert.equal(brandFilm.credit, 'https://www.youtube.com/watch?v=M7lc1UVf-VE');
+assert.equal(brandFilm.link, 'https://lamps.example/1', 'the button goes to the store');
+assert.deepEqual([brandFilm.price, brandFilm.free, brandFilm.earns, brandFilm.video, brandFilm.poster], ['', false, false, null, null]);
+assert.ok(ALL_KINDS.includes(brandFilm.kind));
+for (const other of [card, free, sent, clip]) assert.equal(other.film, null);
+for (const url of [null, 5, 'M7lc1UVf-VE', embed('short'), `${embed('M7lc1UVf-VE')}?autoplay=1`, `${embed('M7lc1UVf-VE')}/x`, `${embed('M7lc1UVf-VE')}\n`, embed('../../../x1'),
+  'https://www.youtube.com/embed/M7lc1UVf-VE', 'http://www.youtube-nocookie.com/embed/M7lc1UVf-VE', 'https://www.youtube-nocookie.com.evil.example/embed/M7lc1UVf-VE']) {
+  assert.equal(filmOf(url), null, String(url));
+  assert.equal(toStoredCard(filmRow({ media: [{ kind: 'video', url }] })), null, String(url));
+}
+
+// At most 1 film in any 5 cards, whatever is asked for and in which order.
+assert.deepEqual([[], [card], [card, card, card], [card, card, card, card]].map(filmFits), [false, false, false, true], 'the first film is the fifth card at the earliest');
+assert.equal(filmFits([card, card, card, card, brandFilm, card, card, card]), false);
+assert.equal(filmFits([card, card, card, card, brandFilm, card, card, card, card]), true);
+for (let round = 0; round < 200; round++) {
+  const shown = [];
+  while (shown.length < 60) {
+    const wanted = Math.random() < 0.8 ? brandFilm : card; // someone who likes films very much
+    if (!wanted.film || filmFits(shown)) shown.push(wanted);
+    else shown.push(card);
+  }
+  for (let i = 0; i + 5 <= shown.length; i++) assert.ok(shown.slice(i, i + 5).filter((c) => c.film).length <= 1);
+  assert.ok(shown.filter((c) => c.film).length <= shown.length / 5);
+}
+
+// The player, with a made-up browser: one at a time, only YouTube's own messages count, and silence is a broken film.
+{
+  const heard = new Set();
+  let clock = [];
+  const real = { setTimeout, clearTimeout, setInterval, clearInterval };
+  Object.assign(globalThis, {
+    location: { origin: 'https://adfeed.example' },
+    addEventListener: (type, listener) => heard.add(listener),
+    removeEventListener: (type, listener) => heard.delete(listener),
+    setTimeout: (run, time) => clock.push({ run, time }) && clock.at(-1),
+    clearTimeout: (timer) => { clock = clock.filter((one) => one !== timer); },
+    setInterval: (run) => clock.push({ run, every: true }) && clock.at(-1),
+    clearInterval: (timer) => { clock = clock.filter((one) => one !== timer); },
+  });
+  const box = { frames: [], append(frame) { this.frames.push(frame); } };
+  globalThis.document = { createElement: () => {
+    const frame = { asked: [], remove: () => { box.frames = box.frames.filter((one) => one !== frame); } };
+    frame.contentWindow = { postMessage: (...message) => frame.asked.push(message) };
+    return frame;
+  } };
+  const say = (data, { source = box.frames[0]?.contentWindow, origin = PLAYER } = {}) => [...heard].forEach((listener) => listener({ source, origin, data }));
+  const calls = [];
+  const start = (id, autoplay = true) => startFilm(box, id, { autoplay, title: 'Lamp', onEnd: () => calls.push(`end ${id}`), onBroken: () => calls.push(`broken ${id}`) });
+
+  start('one');
+  const address = new URL(box.frames[0].src);
+  assert.equal(address.origin + address.pathname, `${PLAYER}/embed/one`);
+  assert.deepEqual(Object.fromEntries(address.searchParams), { enablejsapi: '1', origin: 'https://adfeed.example', playsinline: '1', rel: '0', mute: '1', autoplay: '1' });
+  assert.equal(box.frames[0].referrerPolicy, 'strict-origin-when-cross-origin');
+  assert.match(box.frames[0].allow, /autoplay/);
+  box.frames[0].onload();
+  clock.find((timer) => timer.every).run();
+  assert.deepEqual(box.frames[0].asked, [['{"event":"listening","id":1,"channel":"widget"}', PLAYER]]);
+
+  const error = '{"event":"onError","info":150}';
+  say(error, { origin: 'https://evil.example' });
+  say(error, { source: {} });
+  say(error, { source: null });
+  for (const odd of ['', 'x', 'null', '7', '[]', '{}', '{"info":null}', '{"info":{"playerState":"0"}}', { event: 'onError' }, undefined]) say(odd);
+  assert.deepEqual(calls, []);
+  assert.equal(clock.length, 0, 'it answered, so nobody waits or asks any more');
+  say('{"event":"infoDelivery","info":{"playerState":1}}');
+  say('{"event":"infoDelivery","info":{"playerState":0}}');
+  assert.deepEqual(calls.splice(0), ['end one']);
+
+  const old = box.frames[0].contentWindow;
+  start('two', false);
+  assert.equal(box.frames.length, 1, 'the next player takes the place of the last one');
+  assert.equal(new URL(box.frames[0].src).searchParams.get('autoplay'), '0', 'reduced motion: it waits for a tap');
+  say(error, { source: old });
+  assert.deepEqual(calls, [], 'the one before is no longer heard');
+  say(error);
+  assert.deepEqual(calls.splice(0), ['broken two']);
+  assert.deepEqual([box.frames.length, heard.size, clock.length], [0, 0, 0], 'a broken film leaves nothing behind');
+
+  start('three');
+  clock.find((timer) => timer.time >= 10_000).run();
+  assert.deepEqual(calls.splice(0), ['broken three'], 'a player that never answers is skipped');
+  start('four');
+  stopFilm();
+  stopFilm();
+  assert.deepEqual([box.frames.length, heard.size, clock.length, calls.length], [0, 0, 0, 0], 'leaving is not an error');
+  Object.assign(globalThis, real);
+}
+
 // Channels: a name appears with its first ad and goes with its last, and a new one needs no code.
 const now = Date.parse('2027-01-01T00:00:00Z');
 const film = { ...free, id: 'film', channel: 'Brand films' };
@@ -183,12 +290,14 @@ assert.ok(letter({ ...card, title: `${'a'.repeat(99)}\ud83d` })[0].startsWith('A
 const rulesPage = here('./site/rules.html');
 assert.deepEqual([...new Set(rulesPage.match(/[\w.+-]+@[\w.-]+\w/g))], [CONTACT], 'the same address as in report.js');
 assert.ok(!/<script|<style| style=|\son\w+=/i.test(rulesPage), 'no scripts, and nothing the security policy blocks');
-const names = { shopify: 'Shopify', supabase: 'Supabase', gamerpower: 'GamerPower', cloudflareinsights: 'Cloudflare' };
+const names = { shopify: 'Shopify', supabase: 'Supabase', gamerpower: 'GamerPower', cloudflareinsights: 'Cloudflare', 'youtube-nocookie': 'YouTube' };
 const privacy = rulesPage.split('id="privacy"')[1];
 for (const [, host] of policies.join(' ').matchAll(/https:\/\/([^\s;]+)/g)) {
   const name = names[host.split('.').at(-2)];
   assert.ok(name && privacy.includes(`<strong>${name}</strong>`), `the privacy part of rules.html must say what ${host} receives`);
 }
+for (const link of ['https://www.youtube.com/t/terms', 'https://www.google.com/policies/privacy']) assert.ok(privacy.includes(`href="${link}"`), 'YouTube asks for these links');
+assert.ok(!rulesPage.includes('no YouTube videos') && privacy.includes('YouTube API Services'));
 const offerPage = here('./site/put-your-ad-here.html');
 for (const [, id] of [here('./site/index.html'), rulesPage, offerPage].join(' ').matchAll(/href="(?:\/?rules\.html)?#([a-z]+)"/g)) {
   assert.ok(rulesPage.includes(`id="${id}"`), `rules.html has a part ${id}`);

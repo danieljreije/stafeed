@@ -94,8 +94,36 @@ video, .slides img { object-fit: contain; }
 .progress { position: absolute; z-index: 2; inset: auto 0 0; height: 2px; background: #ffffff1f; }
 .progress i { display: block; height: 100%; width: 100%; background: #ffffff99; transform-origin: left; transform: scaleX(0); }
 
+/* A brand film: YouTube allows nothing on top of its player, so here everything has its own place, below the top bar. */
+.ad.film { display: grid; grid-template: minmax(200px, 1fr) auto / minmax(0, 1fr) auto; padding-top: calc(var(--top) + 114px); }
+.film :is(video, .slides, .segments, .stage, .burst, .paused, .progress, .sound, .money) { display: none; }
+.player { position: relative; grid-column: 1 / -1; align-self: center; width: calc(100% - 8px); min-height: 200px; max-height: 100%; aspect-ratio: 16 / 9; margin: 0 4px; background: #000; } /* the margin keeps the feed's focus ring off it */
+.player p { display: grid; place-items: center; height: 100%; padding: 16px; text-align: center; font-size: 13px; color: var(--dim); }
+.player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.film .info { position: static; grid-template-columns: minmax(0, 1fr); padding: 12px 0 calc(var(--bottom) + 20px) 16px; background: none; }
+.film .title { -webkit-line-clamp: 3; }
+.film .info > * { margin-right: 0; }
+.film .rail { position: static; align-self: end; padding: 0 12px calc(var(--bottom) + 22px); }
+body:has(.player iframe) #toast#toast { top: auto; bottom: calc(var(--bottom) + 84px); }
+@media (max-height: 554px) {
+  .film .why, .film .note { display: none; }
+  .film .title { -webkit-line-clamp: 1; }
+  .film .info { padding-block: 4px calc(var(--bottom) + 8px); }
+  .film .credit { min-height: 28px; }
+  .film .rail { padding-bottom: calc(var(--bottom) + 10px); }
+}
+@media (max-height: 554px) and (min-width: 460px) {
+  .ad.film { grid-template: minmax(200px, 1fr) / minmax(200px, 1fr) 170px auto; }
+  .film .player { grid-column: auto; }
+  .film .info { align-self: end; }
+  .film .visit span { white-space: normal; }
+  .film .title { -webkit-line-clamp: 3; }
+  body:has(.player iframe) #toast#toast { left: auto; right: max(12px, 50vw - 248px); max-width: 200px; transform: none; animation: none; }
+}
+
 /* While the Shopper just watches, the controls step back. Any touch brings them forward. */
 .calm header, .calm .rail, .calm .segments { opacity: .22; }
+.calm .film .rail { opacity: 1; } /* swiping is harder here, so the button to go on stays clear */
 
 /* Messages */
 #toast { position: fixed; z-index: 5; top: calc(var(--top) + 64px); left: 50%; max-width: calc(100vw - 32px); transform: translateX(-50%); padding: 9px 16px; border-radius: 999px; background: #ffffffe6; color: #000; font-weight: 600; font-size: 13px; text-align: center; animation: toast .5s var(--ease); }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src https://catalog.shopify.com https://mjzqwnttjydlcjwaeqjn.supabase.co https://cloudflareinsights.com; img-src 'self' https://cdn.shopify.com https://www.gamerpower.com https://mjzqwnttjydlcjwaeqjn.supabase.co; media-src https://cdn.shopify.com https://www.gamerpower.com https://mjzqwnttjydlcjwaeqjn.supabase.co; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src https://catalog.shopify.com https://mjzqwnttjydlcjwaeqjn.supabase.co https://cloudflareinsights.com; img-src 'self' https://cdn.shopify.com https://www.gamerpower.com https://mjzqwnttjydlcjwaeqjn.supabase.co; media-src https://cdn.shopify.com https://www.gamerpower.com https://mjzqwnttjydlcjwaeqjn.supabase.co; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#000000">
   <meta name="mobile-web-app-capable" content="yes">
@@ -37,6 +37,7 @@
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8L12 3Z"/></symbol>
   </svg>
 
@@ -83,6 +84,7 @@
     <p class="reason"></p>
     <p class="live">You opened an app made of ads, and we searched a shop catalog for <span class="topic"></span>. The feed shows more of the kinds of things you pick, put in your cart or open, and fewer of the kinds you swipe past at once. About one pick in four is random, so you still see new things. That is the whole algorithm.</p>
     <p class="stored" hidden>You opened an app made of ads. This one comes from a source we said yes to, and a computer checked that its link leads to a store of that source.</p>
+    <p class="filmed" hidden>The video plays from YouTube, in YouTube's own player. We made no deal with the brand, and we earn nothing if YouTube shows an ad of its own. <a href="rules.html#youtube" target="_blank" rel="noopener">See what YouTube receives</a>.</p>
     <p class="sent" hidden><span class="sender"></span> sent us this ad. We looked at the shop or maker once, not at each ad. <a href="put-your-ad-here.html" target="_blank" rel="noopener">Put your ad here</a> says how that works.</p>
     <button type="button" class="ghost profile">See your ad profile</button>
     <p class="free" hidden>Nobody paid us for this, and Adfeed earns nothing from it. <span class="finder"></span>, and you get it on the store's own site. The store may ask for an account, may leave out some countries, and can end the offer at any time. Adfeed is not affiliated with the store or the maker.</p>
@@ -137,6 +139,7 @@
       <video muted playsinline preload="metadata"></video>
       <div class="slides"></div>
       <div class="segments" aria-hidden="true"></div>
+      <div class="player" hidden><p></p></div>
       <button type="button" class="stage" aria-label="Play or pause"></button>
       <svg class="burst" aria-hidden="true"><use href="#i-bag"/></svg>
       <svg class="paused" aria-hidden="true"><use href="#i-play"/></svg>
@@ -155,6 +158,7 @@
         <button type="button" class="save" aria-pressed="false"><svg aria-hidden="true"><use href="#i-bag"/></svg></button>
         <button type="button" class="sound"><svg aria-hidden="true"><use href="#i-muted"/></svg></button>
         <button type="button" class="more" aria-label="Details, similar and share"><svg aria-hidden="true"><use href="#i-more"/></svg></button>
+        <button type="button" class="next" aria-label="Next ad" hidden><svg aria-hidden="true"><use href="#i-next"/></svg></button>
       </div>
       <div class="progress" aria-hidden="true"><i></i></div>
     </article>

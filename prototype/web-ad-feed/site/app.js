@@ -1,5 +1,6 @@
 import { freshCart, lookup, photosOf, search } from './catalog.js';
-import { DATABASE, FOR_YOU, SHOPS, channelsOf, cleanRules, hides, loadAds, loadRules, narrowPrice, storedIn } from './database.js';
+import { DATABASE, FOR_YOU, SHOPS, channelsOf, cleanRules, filmFits, hides, loadAds, loadRules, narrowPrice, storedIn } from './database.js';
+import { startFilm, stopFilm } from './film.js';
 import { reportLink } from './report.js';
 import { chance, cleanScores, learn, pick, setLiked, stance } from './taste.js';
 import { ALL_KINDS, CATEGORIES, COLORS, GENDERS, KINDS, PRICES, SIZES, STORED_CATEGORIES, TIERS, kindsOf, sourcesFor } from './taxonomy.js';
@@ -150,6 +151,7 @@ function restart() {
   active = null;
   viewing = null;
   clearInterval(slideTimer);
+  stopFilm();
   for (const ad of $$('.ad', feed)) {
     watcher.unobserve(ad);
     // A removed video keeps downloading until it is collected, so its source is dropped first.
@@ -200,7 +202,8 @@ function refill() {
 // Puts one stored ad in the mixed feed. Which kind, and how often, follows taste. The Shopper's filters are Shopify's
 // and say nothing about stored ads, so with a filter on there are none.
 function addStored(always) {
-  const open = mixed() && !activeFilters() ? storedIn(channel, stored, seen) : [];
+  const fits = filmFits($$('.ad', feed).map((ad) => cards.get(ad)));
+  const open = mixed() && !activeFilters() ? storedIn(channel, stored, seen).filter((card) => fits || !card.film) : [];
   const scores = leaning();
   const [kind] = pick([...new Set(open.map((card) => card.kind))], scores, 1);
   if (!open.length || (!always && Math.random() >= chance(kind, [...KINDS.keys()], scores))) return 0;
@@ -210,7 +213,9 @@ function addStored(always) {
 
 function show(card, source = { kind: card.kind }) {
   seen.add(card.id);
-  status.before(render(card, source));
+  const ad = render(card, source);
+  status.before(ad);
+  watcher.observe(ad); // only once it is on the page: Chrome reports a loose ad as out of view, which looked like a skip
 }
 
 async function loadMore() {
@@ -323,11 +328,11 @@ function render(card, source) {
   }, PRICE_LIFETIME);
   if (card.rating) $('.rating span', ad).textContent = `${card.rating.value.toFixed(1)} (${compact.format(card.rating.count)})`;
   else $('.rating', ad).remove();
-  $('.visit span', ad).textContent = `Go to ${card.seller}`;
+  $('.visit span', ad).textContent = card.film ? `Go to the ${card.seller} store` : `Go to ${card.seller}`;
   $('.visit', ad).setAttribute('href', card.link);
   $('.visit', ad).onclick = () => signal(source.kind, 'visit');
   if (card.credit) {
-    $('.credit span', ad).textContent = `${card.category}, found on ${card.from}`;
+    $('.credit span', ad).textContent = card.film ? `Film by ${card.from}, on YouTube` : `${card.category}, found on ${card.from}`;
     $('.credit', ad).setAttribute('href', card.credit);
   } else {
     $('.credit', ad).remove();
@@ -338,6 +343,13 @@ function render(card, source) {
   } else {
     $('.backdrop', ad).remove();
   }
+
+  // Nothing may lie on YouTube's player, so a film has its own layout and a button to go on (style.css).
+  ad.classList.toggle('film', Boolean(card.film));
+  $('.player', ad).hidden = $('.next', ad).hidden = !card.film;
+  $('.next', ad).onclick = () => step(1);
+  // Many films lead to the same store page, so "Share" and "Report" name the film itself.
+  const about = card.film ? { ...card, link: card.credit } : card;
 
   const save = $('.save', ad);
   save.setAttribute('aria-pressed', cart.has(card.listing));
@@ -360,16 +372,17 @@ function render(card, source) {
   $('.more', ad).onclick = () => {
     signal(source.kind, 'details');
     $('h2', detailsSheet).textContent = card.title;
-    $('.by', detailsSheet).textContent = card.free ? `Free on ${card.seller}` : `Sold by ${card.seller}`;
+    $('.by', detailsSheet).textContent = card.film ? `A film by ${card.seller}` : card.free ? `Free on ${card.seller}` : `Sold by ${card.seller}`;
     $('.features', detailsSheet).replaceChildren(...card.features.map((text) => Object.assign(document.createElement('li'), { textContent: text })));
     $('.reason', detailsSheet).textContent = why;
     $('.topic', detailsSheet).textContent = source.query ? `"${source.query}"` : 'products like one you put in your cart or picked';
     $('.who', detailsSheet).textContent = card.seller;
-    $('.origin', detailsSheet).textContent = card.stored ? card.from : "Shopify's catalog";
+    $('.origin', detailsSheet).textContent = card.film ? `${card.from}'s channel on YouTube` : card.stored ? card.from : "Shopify's catalog";
     for (const part of $$('.live', detailsSheet)) part.hidden = Boolean(card.stored);
     $('.stored', detailsSheet).hidden = !card.stored;
     $('.priced', detailsSheet).hidden = Boolean(card.free);
     $('.free', detailsSheet).hidden = !card.free;
+    $('.filmed', detailsSheet).hidden = !card.film;
     $('.sent', detailsSheet).hidden = !card.sent;
     $('.sender', detailsSheet).textContent = card.from;
     $('.finder', detailsSheet).textContent = card.sent ? `${card.from} offers this for free` : `${card.from} found this offer`;
@@ -381,9 +394,9 @@ function render(card, source) {
       mode = { like: card.id, title: card.title, near: source.kind ?? source.near };
       restart();
     };
-    $('.share', detailsSheet).onclick = () => share(card);
-    $('.report', detailsSheet).href = reportLink(card);
-    detailsSheet.showModal();
+    $('.share', detailsSheet).onclick = () => share(about);
+    $('.report', detailsSheet).href = reportLink(about);
+    openSheet(detailsSheet);
   };
 
   // One tap plays or pauses, two taps add to the cart.
@@ -434,7 +447,6 @@ function render(card, source) {
     showPhotos(ad);
     if (ad === active) play(ad);
   };
-  watcher.observe(ad);
   return ad;
 }
 
@@ -486,7 +498,7 @@ function activate(ad) {
   });
   ad.classList.remove('stopped');
   showSound();
-  if (!reducedMotion && !document.hidden) play(ad);
+  if (!document.hidden && (!reducedMotion || cards.get(ad).film)) play(ad); // a film then waits for a tap in its player
   if (index >= ads.length - 3) loadMore();
   if (!readSaved('tip') && !cards.get(ad).stored) { // a stored ad has no cart
     writeSaved('tip', true);
@@ -539,13 +551,44 @@ function moveOn(ad) {
 // Starts whichever ad the feed has come to rest on. The observer usually gets there first,
 // but it can lag or miss (after a restart, or a scroll the page made itself), and then nothing would play.
 function settle() {
-  const top = feed.getBoundingClientRect().top;
-  const resting = $$('.ad', feed).find((ad) => Math.abs(ad.getBoundingClientRect().top - top) < 8);
+  const resting = $$('.ad', feed).find(inPlace);
   if (resting && resting !== active) activate(resting);
+  else if (resting) showFilm(resting);
+}
+
+const inPlace = (ad) => Math.abs(ad.getBoundingClientRect().top - feed.getBoundingClientRect().top) < 8;
+
+// ---------- Brand films ----------
+
+// The player is only there while its card is in place with nothing over it, so YouTube hears nothing before that.
+function showFilm(ad) {
+  const { film, title } = cards.get(ad);
+  const box = $('.player', ad);
+  if (!film || ad !== active || document.hidden || document.fullscreenElement || $('dialog[open]') || !inPlace(ad)) return;
+  // YouTube allows no smaller player, and none that is cut off.
+  const fits = box.clientWidth >= 200 && box.clientHeight >= 200 && box.offsetTop + box.offsetHeight <= ad.clientHeight;
+  $('p', box).textContent = fits ? 'A film from YouTube' : 'There is no room for the film here. Turn your phone, or make the window bigger.';
+  if (!fits) stopFilm();
+  else if (!$('iframe', box)) startFilm(box, film, { title, autoplay: !reducedMotion, onEnd: () => moveOn(ad), onBroken: () => dropFilm(ad) });
+}
+
+// A removed or blocked video goes, and the next ad takes its place. It is also gone from the list, so it cannot
+// come round again until the database is asked again.
+function dropFilm(ad) {
+  const { id } = cards.get(ad);
+  stored = stored.filter((card) => card.id !== id);
+  watcher.unobserve(ad);
+  active = null;
+  viewing = null; // leaving it says nothing about taste
+  ad.remove();
+  showChannels();
+  settle();
+  if (!active) loadMore();
 }
 
 function loadMedia(ad, near) {
   const card = cards.get(ad);
+  if (card.film) return;
   const video = $('video', ad);
   if (card.video) {
     if (near && !video.hasAttribute('src')) video.src = card.video;
@@ -592,6 +635,7 @@ async function play(ad) {
   stayAwake();
   ad.classList.remove('stopped');
   const card = cards.get(ad);
+  if (card.film) return showFilm(ad);
   if (!card.video) {
     ad.classList.add('playing');
     clearInterval(slideTimer);
@@ -616,7 +660,9 @@ async function play(ad) {
 }
 
 function pause(ad) {
-  if (cards.get(ad).video) $('video', ad).pause();
+  if (cards.get(ad).film) {
+    if ($('iframe', ad)) stopFilm();
+  } else if (cards.get(ad).video) $('video', ad).pause();
   else clearInterval(slideTimer);
   ad.classList.remove('playing'); // not left to the pause event: unloading a video can skip it
 }
@@ -766,7 +812,7 @@ function openFilters() {
   }
   select.value = prefs.country;
   showGroups();
-  filtersSheet.showModal();
+  openSheet(filtersSheet);
 }
 
 $('#open-filters').onclick = openFilters;
@@ -813,7 +859,7 @@ function openProfile(start = false) {
   $('#p-note').hidden = $('#p-forget').hidden = start;
   $('#p-done').textContent = start ? 'Show me the ads' : 'Done';
   showProfile();
-  profileSheet.showModal();
+  openSheet(profileSheet);
 }
 
 function showProfile() {
@@ -942,7 +988,7 @@ function showCartCount() {
 $('#open-cart').onclick = async () => {
   for (const [id, kept] of freshCart(Object.fromEntries(cart))) cart.set(id, kept); // drop details that passed 24 hours while the page stayed open
   showCart(new Map(), 'Checking prices and stock');
-  cartSheet.showModal();
+  openSheet(cartSheet);
   const ids = [...cart.keys()];
   if (!ids.length) return showCart(new Map(), '');
   try {
@@ -1091,12 +1137,23 @@ wake();
 
 let settleTimer = 0;
 feed.addEventListener('scroll', () => {
+  // On its way out a film would play under the top bar, or next to the ad that comes in.
+  if (active && !inPlace(active) && !document.fullscreenElement) stopFilm();
+  settleSoon();
+}, { passive: true });
+addEventListener('resize', settleSoon); // there can be room for a film now, or no longer
+function settleSoon() {
   clearTimeout(settleTimer);
   settleTimer = setTimeout(settle, 200);
-}, { passive: true });
+}
 
 retry.onclick = loadMore;
+function openSheet(sheet) {
+  stopFilm();
+  sheet.showModal();
+}
 for (const sheet of $$('.sheet')) {
+  sheet.addEventListener('close', () => active && showFilm(active));
   $('.close', sheet).onclick = () => sheet.close();
   sheet.onclick = (event) => {
     const box = sheet.getBoundingClientRect();
@@ -1115,13 +1172,14 @@ document.addEventListener('visibilitychange', () => {
   }
   if (!active) return;
   if (document.hidden) pause(active);
-  else if (!reducedMotion && !active.classList.contains('stopped')) play(active);
+  else if ((!reducedMotion || cards.get(active).film) && !active.classList.contains('stopped')) play(active);
 });
+const step = (count) => feed.scrollBy({ top: count * feed.clientHeight, behavior: reducedMotion ? 'auto' : 'smooth' });
 addEventListener('keydown', (event) => {
-  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-  if (!step || $('dialog[open]')) return;
+  const count = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!count || $('dialog[open]')) return;
   event.preventDefault();
-  feed.scrollBy({ top: step * feed.clientHeight, behavior: reducedMotion ? 'auto' : 'smooth' });
+  step(count);
 });
 // Each visit opens with the question, and the feed waits for it, so the very first ads already follow the answer.
 if (visiting) restart();
