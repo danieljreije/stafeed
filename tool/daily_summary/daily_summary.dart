@@ -1,4 +1,4 @@
-/// The daily summary on spec #1 (ticket #43): one comment a day that tells
+/// The daily summary on spec #76 (ticket #43): one comment a day that tells
 /// the owner what merged, what failed, what was handed back to them as
 /// `ready-for-human`, and which ticket the orchestrator takes next.
 ///
@@ -9,11 +9,12 @@ library;
 const repo = 'repos/danieljreije/stafeed';
 
 /// The spec the summary is posted on.
-const summaryIssue = 1;
+const summaryIssue = 76;
 
 /// Specs in the order the orchestrator works through them
-/// (`docs/agents/orchestrator-run.md`, step 1).
-const specOrder = [31, 1];
+/// (`docs/agents/orchestrator-run.md`, step 1). The phone app's spec, #1, is
+/// paused (ADR-0004).
+const specOrder = [31, 76];
 
 /// Hidden marker at the top of every summary comment. It records the moment
 /// the summary covers up to; the next run finds the last summary by it and
@@ -41,7 +42,7 @@ abstract interface class GitHubApi {
 
 /// Builds the summary of everything after the last summary (or the last 24
 /// hours when there is none yet) up to [now] and, when [post] is true, posts
-/// it as one comment on spec #1. Returns the comment text either way.
+/// it as one comment on spec #76. Returns the comment text either way.
 Future<String> runDailySummary(
   GitHubApi github, {
   required DateTime now,

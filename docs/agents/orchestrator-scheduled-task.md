@@ -46,7 +46,7 @@ This is a DRY RUN. You must write nothing: no issue/PR edits, assignees, labels,
    "/c/Program Files/GitHub CLI/gh.exe" api -H "Accept: application/vnd.github.raw" "repos/danieljreije/stafeed/contents/docs/agents/orchestrator-run.md?ref=main"
    Also read CONTEXT.md, PROJECT_STATUS.md and docs/agents/issue-tracker.md the same way.
 3. Follow the run prompt with DRY_RUN = true: step 0 (report in-flight orchestrator PRs only) and step 1 (find the frontier) exactly as written, against the real tracker. Skip every live-only step.
-4. Print the "Dry-run report" in exactly the shape the run prompt gives, listing every sub-issue of #31 and #1 with its skip reason, the ticket you would take, and "Writes made: none". That report is the whole output of this run.
+4. Print the "Dry-run report" in exactly the shape the run prompt gives, listing every sub-issue of #31 and #76 with its skip reason, the ticket you would take, and "Writes made: none". That report is the whole output of this run.
 ```
 
 ## Pausing and resuming the loop

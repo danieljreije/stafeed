@@ -4,7 +4,7 @@ import '../../../tool/daily_summary/daily_summary.dart';
 /// REST paths the real one does (with paging), and records every write.
 class FakeGitHub implements GitHubApi {
   /// Sub-issues per spec number, in sub-issue order.
-  final Map<int, List<Map<String, Object?>>> subIssues = {31: [], 1: []};
+  final Map<int, List<Map<String, Object?>>> subIssues = {31: [], 76: []};
   final List<Map<String, Object?>> pulls = [];
   final List<Map<String, Object?>> failedRuns = [];
 

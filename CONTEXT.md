@@ -1,8 +1,20 @@
 # Stafeed
 
-A vertical, swipeable feed made of ads, and openly proud of it. For You is entirely Ads; Shoppers come for the fun and for finding things to buy, and are sent to the Merchant to purchase. Stafeed never sells or takes payment.
+A vertical, swipeable feed made of ads, and openly proud of it. Shoppers come for the fun and for finding things to buy, and are sent to the Merchant to purchase. Stafeed never sells or takes payment.
+
+Two products use these words: **Adfeed**, the ad hub and main product (ADR-0004), and the paused **phone app**, where For You is entirely Ads that earn money (ADR-0002). A word means the same in both unless its entry says otherwise.
 
 ## Language
+
+### Adfeed
+
+**Adfeed**:
+The ad hub: one free web feed of ads from every Source we may use, open to everyone without a login.
+_Avoid_: The prototype, the web experiment
+
+**Source**:
+Where Adfeed's ads come from: a Merchant, a Brand or a network. The owner says yes once per Source, never per ad.
+_Avoid_: Provider, partner
 
 ### Catalog
 
@@ -26,7 +38,8 @@ A hand-made, clearly-labelled sample Product used when no real inventory source 
 _Avoid_: Mock, dummy, fake product
 
 **Ad**:
-A Feed Item that earns money for Stafeed (Brand Ad, affiliate commission, or pay-per-click), labelled AD. Every Feed Item in For You is an Ad.
+In Adfeed: any Feed Item, whether it earns money or not. It always links to a Merchant's own store.
+In the phone app: a Feed Item that earns money for Stafeed (Brand Ad, affiliate commission, or pay-per-click), labelled AD. Every Feed Item in For You is an Ad.
 _Avoid_: Promotion, listing, organic result
 
 **Brand Ad**:
@@ -42,7 +55,7 @@ An Ad for a Product from an affiliate or pay-per-click source, where Stafeed ear
 _Avoid_: Organic product, catalog item
 
 **Not an Ad**:
-A Feed Item for a Product that earns Stafeed nothing, shown only inside a Shopping Session to fill gaps when Ads run thin, and labelled as such.
+Phone app only. A Feed Item for a Product that earns Stafeed nothing, shown only inside a Shopping Session to fill gaps when Ads run thin, and labelled as such.
 _Avoid_: Organic result, free listing
 
 ### Feed

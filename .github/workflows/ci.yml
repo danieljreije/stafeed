@@ -49,6 +49,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: flutter test --exclude-tags golden
 
+      # Adfeed, the web feed (#77). It sits in this job because this check is
+      # already required, so a failure blocks the merge.
+      - uses: actions/setup-node@v4
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 24
+
+      - name: Adfeed test
+        if: ${{ !cancelled() }}
+        run: node prototype/web-ad-feed/catalog.test.mjs
+
   # Golden check (ticket #35): screens that look different from the saved
   # images in test/goldens/goldens/ fail the build. Required check name:
   # "goldens" (recorded in PROJECT_STATUS.md). After an intended UI change,

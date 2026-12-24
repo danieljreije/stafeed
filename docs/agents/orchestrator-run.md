@@ -33,11 +33,13 @@ One ticket at a time. Find open PRs whose body contains `Opened by the Stafeed o
 **Spec order.** Specs in this order, each one's tickets in its sub-issue order:
 
 1. #31 (autonomous build loop)
-2. #1 (Stafeed v1)
+2. #76 (Adfeed, the ad hub)
+
+The phone app's spec, #1, is paused (ADR-0004): never take its tickets.
 
 ```bash
 gh api "repos/danieljreije/stafeed/issues/31/sub_issues?per_page=100"
-gh api "repos/danieljreije/stafeed/issues/1/sub_issues?per_page=100"
+gh api "repos/danieljreije/stafeed/issues/76/sub_issues?per_page=100"
 ```
 
 Each sub-issue carries `state`, `labels`, `assignees` and `issue_dependencies_summary.blocked_by` (number of **open** blockers). For a ticket with open blockers, list them with `gh api repos/danieljreije/stafeed/issues/<n>/dependencies/blocked_by`.
@@ -62,7 +64,7 @@ A PR belongs to ticket N if its head branch contains `ticket-N-`, or its title c
 | has any assignee | `assigned to <login>` |
 | `blocked_by` > 0 | `blocked by #a, #b` (open blockers; add "its PR #p is merged" when a blocker is itself done-but-open) |
 
-Spec parents themselves (#1, #31) are never candidates. If nothing passes, report "nothing to do" and stop (live: no writes either).
+Spec parents themselves (#31, #76) are never candidates. If nothing passes, report "nothing to do" and stop (live: no writes either).
 
 ## Step 2 - claim (live only)
 
@@ -92,6 +94,7 @@ Before pushing, all of these must pass locally:
 dart format --set-exit-if-changed .
 flutter analyze
 flutter test
+node prototype/web-ad-feed/catalog.test.mjs
 ```
 
 Update `PROJECT_STATUS.md` in the same PR (what is now done, how it was verified, anything the owner must know).
