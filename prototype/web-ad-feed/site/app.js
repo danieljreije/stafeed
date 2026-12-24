@@ -1,7 +1,7 @@
 import { freshCart, lookup, photosOf, search } from './catalog.js';
-import { DATABASE, cleanRules, hides, loadAds, loadRules, narrowPrice } from './database.js';
-import { cleanScores, learn, pick, setLiked, stance } from './taste.js';
-import { CATEGORIES, COLORS, GENDERS, KINDS, PRICES, SIZES, TIERS, sourcesFor } from './taxonomy.js';
+import { DATABASE, FOR_YOU, SHOPS, channelsOf, cleanRules, hides, loadAds, loadRules, narrowPrice, storedIn } from './database.js';
+import { chance, cleanScores, learn, pick, setLiked, stance } from './taste.js';
+import { ALL_KINDS, CATEGORIES, COLORS, GENDERS, KINDS, PRICES, SIZES, STORED_CATEGORIES, TIERS, kindsOf, sourcesFor } from './taxonomy.js';
 import { COUNTRIES, countryOf } from './zones.js';
 
 const LABEL = { unpaid: 'UNPAID AD', earns: 'AD' };
@@ -13,6 +13,7 @@ const LOOKUP_BATCH = 25;
 const MAX_ASKS = 4; // searches one load may spend looking for ads
 const MIX = 6; // kinds of product the mixed feed lines up at a time
 const MIX_PAGE = 3; // ads the mixed feed takes from one search before moving to another kind
+const OWN_PAGE = 6; // stored ads a channel without searches adds at a time
 const MIN_STAY = 6000; // an ad stays at least this long before the feed moves on by itself
 const MAX_STAY = 20000; // and at most this long, however long its video is
 const SKIP = 2000; // leaving sooner than this counts as "not for me"
@@ -29,6 +30,7 @@ const retry = $('#retry');
 const clear = $('#clear');
 const toast = $('#toast');
 const modeBar = $('#mode');
+const channelBar = $('#channels');
 const detailsSheet = $('#details');
 const filtersSheet = $('#filters');
 const cartSheet = $('#cart');
@@ -42,7 +44,7 @@ const cart = freshCart({ ...readSaved('likes'), ...readSaved('cart') }); // 'lik
 const cards = new WeakMap(); // ad element to its card
 const kinds = new WeakMap(); // ad element to its kind of product, when it has one
 const judged = new WeakSet(); // ads that already taught a skip or a watch
-let taste = cleanScores(readSaved('taste'), [...KINDS.keys()]); // what the feed has learned: saved, and it fades
+let taste = cleanScores(readSaved('taste'), ALL_KINDS); // what the feed has learned: saved, and it fades
 const stale = readSaved('picks'); // the first start sheet saved its picks for good, inside the scores: they go, once
 if (stale) {
   taste = setLiked(taste, [stale].flat(), false);
@@ -53,8 +55,9 @@ let visit = readSaved('visit'); // { at, picks }: when the Shopper was last here
 const recent = () => Math.abs(Date.now() - visit?.at) < VISIT;
 const visiting = recent();
 // Kinds picked by hand, for this visit only. They are kept apart from the scores, so they end with the visit.
-const picks = new Set(visiting ? [visit.picks].flat().filter((kind) => KINDS.has(kind)) : []);
+const picks = new Set(visiting ? [visit.picks].flat().filter((kind) => ALL_KINDS.includes(kind)) : []);
 const leaning = () => setLiked(taste, picks, true); // what the feed follows: the learned scores with the picks laid over
+let channel = FOR_YOU; // for this visit only: a new one opens on the mix
 let mode = null; // { search } or { like, title } replaces the category feed
 let queue = [];
 let cursors = new Map(); // mixed feed: where each search left off, or null when it ran out
@@ -84,7 +87,10 @@ function askDatabase() {
   if (asked?.country !== country) stored = [];
   asked = { country, at: Date.now() };
   loadAds(country).then((ads) => {
-    if (country === prefs.country) stored = ads;
+    if (country !== prefs.country) return;
+    stored = ads;
+    showChannels();
+    if (profileSheet.open) showProfile(); // the opening question is often there first: add the kinds that just came in
   }).catch(console.warn);
   loadRules().then((fresh) => {
     rules = fresh;
@@ -130,8 +136,11 @@ function activeFilters() {
   return [f.price, f.tiers.length, f.rating, f.proven, f.condition, f.gender, f.colors.length, f.sizes.length].filter(Boolean).length;
 }
 
+// For You and Shops search the shops. Any other channel has only its stored ads.
+const searches = () => channel === FOR_YOU || channel === SHOPS;
+
 // The mixed feed has no category, search or "similar" in force. It is the one that follows taste.
-const mixed = () => !mode && !prefs.cat;
+const mixed = () => searches() && !mode && !prefs.cat;
 
 function restart() {
   round++;
@@ -148,7 +157,7 @@ function restart() {
     video.load();
     ad.remove();
   }
-  queue = mode?.like ? [{ like: mode.like, near: mode.near }] : (mode?.search ? [{ query: mode.search }] : sourcesFor(prefs.cat, prefs.sub)).flatMap(videoFirst);
+  queue = !searches() ? [] : mode?.like ? [{ like: mode.like, near: mode.near }] : (mode?.search ? [{ query: mode.search }] : sourcesFor(prefs.cat, prefs.sub)).flatMap(videoFirst);
   cursors = new Map();
   seen = new Set();
   feed.scrollTop = 0;
@@ -187,8 +196,32 @@ function refill() {
   if (liked && Math.random() < 0.5) queue.splice(1, 0, { like: liked.id, kind: liked.kind, limit: MIX_PAGE, once: true });
 }
 
+// Puts one stored ad in the mixed feed. Which kind, and how often, follows taste. The Shopper's filters are Shopify's
+// and say nothing about stored ads, so with a filter on there are none.
+function addStored(always) {
+  const open = mixed() && !activeFilters() ? storedIn(channel, stored, seen) : [];
+  const scores = leaning();
+  const [kind] = pick([...new Set(open.map((card) => card.kind))], scores, 1);
+  if (!open.length || (!always && Math.random() >= chance(kind, [...KINDS.keys()], scores))) return 0;
+  show(open.find((card) => card.kind === kind));
+  return 1;
+}
+
+function show(card, source = { kind: card.kind }) {
+  seen.add(card.id);
+  status.before(render(card, source));
+}
+
 async function loadMore() {
   if (loading) return;
+  if (!searches()) {
+    const open = storedIn(channel, stored, seen);
+    for (const card of open.slice(0, OWN_PAGE)) show(card);
+    if (open.length > OWN_PAGE) status.hidden = true;
+    else showStatus($('.ad', feed) ? "You've seen everything here." : 'Nothing to show here right now.');
+    if (!active) settle();
+    return;
+  }
   if (!queue.length && mixed()) refill();
   if (!queue.length) {
     if (mixed() && !$('.ad', feed)) showStatus('Nothing to show here right now.'); // the filter rules hide every kind
@@ -205,6 +238,7 @@ async function loadMore() {
     // Capped per load: with narrow filters most pages are empty, and the catalog's rate limit is not published.
     const wanted = mixed() ? 2 * MIX_PAGE : 3; // the mixed feed draws on a few searches at once, for variety
     for (let asked = 0; added < wanted && queue.length && asked < MAX_ASKS; asked++) {
+      added += addStored();
       const source = queue[0];
       let page;
       let next;
@@ -231,18 +265,11 @@ async function loadMore() {
         if (seen.has(card.id) || count >= 2) continue; // two per shop per page keeps the feed varied
         if (hides(rules, { ...card, categories: categoriesOf(source) }, prefs.country)) continue;
         perSeller.set(card.seller, count + 1);
-        seen.add(card.id);
-        status.before(render(card, source));
+        show(card, source);
         added++;
       }
     }
-    // One stored ad per load, in the mixed feed only: the Shopper's filters are Shopify's and say nothing about it.
-    const own = mixed() && !activeFilters() && stored.find((card) => !seen.has(card.id) && card.endsAt > Date.now());
-    if (own) {
-      seen.add(own.id);
-      status.before(render(own, {}));
-      added++;
-    }
+    if (!added) added += addStored(true); // the shops gave nothing: better this than an empty screen
     const ads = $$('.ad', feed);
     const canClear = activeFilters() > 0 || Boolean(mode);
     if (!added && failed) showStatus("Couldn't load the feed.", { again: 'Retry' });
@@ -282,13 +309,13 @@ function render(card, source) {
   ad.setAttribute('aria-label', `${LABEL[pay]}: ${card.title}`);
   $('.label', ad).textContent = LABEL[pay];
   $('.note', ad).textContent = LABEL_NOTE[pay];
-  const why = card.stored ? `From ${card.from}` : reason(source); // said once, as it was when the ad was picked
+  const why = reason(source, card); // said once, as it was when the ad was picked
   $('.why', ad).textContent = why;
   $('.title', ad).textContent = card.title;
   $('.price', ad).textContent = card.price;
   $('.was', ad).textContent = card.was;
   $('.off', ad).textContent = card.off ? `-${card.off}%` : '';
-  setTimeout(() => {
+  if (!card.stored) setTimeout(() => {
     for (const part of ['.price', '.was', '.off']) $(part, ad).textContent = '';
   }, PRICE_LIFETIME);
   if (card.rating) $('.rating span', ad).textContent = `${card.rating.value.toFixed(1)} (${compact.format(card.rating.count)})`;
@@ -296,6 +323,12 @@ function render(card, source) {
   $('.visit span', ad).textContent = `Go to ${card.seller}`;
   $('.visit', ad).setAttribute('href', card.link);
   $('.visit', ad).onclick = () => signal(source.kind, 'visit');
+  if (card.credit) {
+    $('.credit span', ad).textContent = `${card.category}, found on ${card.from}`;
+    $('.credit', ad).setAttribute('href', card.credit);
+  } else {
+    $('.credit', ad).remove();
+  }
   if (card.poster) {
     if (card.video) video.poster = card.poster;
     $('.backdrop', ad).src = card.poster;
@@ -311,6 +344,7 @@ function render(card, source) {
     signal(source.kind, 'cart');
     liked = { id: card.id, kind: source.kind };
   };
+  if (card.stored) $('.more', ad).setAttribute('aria-label', 'Details and share');
   if (card.stored) save.remove(); // the cart asks Shopify for fresh prices, and Shopify does not know this ad
   save.onclick = () => {
     if (cart.has(card.listing)) removeFromCart(card.listing);
@@ -323,7 +357,7 @@ function render(card, source) {
   $('.more', ad).onclick = () => {
     signal(source.kind, 'details');
     $('h2', detailsSheet).textContent = card.title;
-    $('.by', detailsSheet).textContent = `Sold by ${card.seller}`;
+    $('.by', detailsSheet).textContent = card.free ? `Free on ${card.seller}` : `Sold by ${card.seller}`;
     $('.features', detailsSheet).replaceChildren(...card.features.map((text) => Object.assign(document.createElement('li'), { textContent: text })));
     $('.reason', detailsSheet).textContent = why;
     $('.topic', detailsSheet).textContent = source.query ? `"${source.query}"` : 'products like one you put in your cart or picked';
@@ -331,6 +365,9 @@ function render(card, source) {
     $('.origin', detailsSheet).textContent = card.stored ? card.from : "Shopify's catalog";
     for (const part of $$('.live', detailsSheet)) part.hidden = Boolean(card.stored);
     $('.stored', detailsSheet).hidden = !card.stored;
+    $('.priced', detailsSheet).hidden = Boolean(card.free);
+    $('.free', detailsSheet).hidden = !card.free;
+    $('.finder', detailsSheet).textContent = card.from;
     $('.unpaid', detailsSheet).hidden = Boolean(card.earns);
     $('.earns', detailsSheet).hidden = !card.earns;
     $('.similar', detailsSheet).onclick = () => {
@@ -397,10 +434,12 @@ function render(card, source) {
 
 // One true line on why an ad is here. What the Shopper asked for comes first; only the mixed feed follows taste.
 const nameOf = (kind) => kind.split('/')[1];
-function reason(source) {
+function reason(source, card) {
   if (source.like) return mode ? 'You asked for ads like one you saw' : 'Like something in your cart';
   if (mode) return `You searched for "${mode.search}"`;
   if (prefs.cat) return `You chose ${CATEGORIES.find((c) => c.id === prefs.cat).name}`;
+  if (!searches()) return `You chose ${channel}`;
+  if (!source.kind) return `From ${card.from}`;
   const name = nameOf(source.kind);
   if (picks.has(source.kind)) return `Your pick: ${name}`;
   return { like: `Your taste: ${name}`, skip: `Another try: ${name}`, '': `Something new: ${name}` }[stance(taste[source.kind])];
@@ -413,7 +452,19 @@ const watcher = new IntersectionObserver((entries) => {
   }
 }, { root: feed, threshold: [0.4, 0.6] });
 
+// A stored offer can end while its ad is already in the feed. Then the ad says so and has no way to the store.
+function closeEnded() {
+  for (const ad of $$('.ad:not(.ended)', feed)) {
+    if (!(cards.get(ad).endsAt <= Date.now())) continue; // live ads have no end
+    ad.classList.add('ended');
+    $('.price', ad).textContent = 'This offer has ended';
+    $('.visit', ad).remove();
+  }
+}
+setInterval(closeEnded, 30_000);
+
 function activate(ad) {
+  closeEnded();
   if (ad === active) return;
   judge();
   active = ad;
@@ -431,7 +482,7 @@ function activate(ad) {
   showSound();
   if (!reducedMotion && !document.hidden) play(ad);
   if (index >= ads.length - 3) loadMore();
-  if (!readSaved('tip')) {
+  if (!readSaved('tip') && !cards.get(ad).stored) { // a stored ad has no cart
     writeSaved('tip', true);
     say('Sit back, or swipe up for the next ad. Double-tap adds it to your cart.', 6000);
   }
@@ -603,8 +654,29 @@ function showChrome() {
     : mode?.search ? `Results for "${mode.search}"`
       : category ? [category.name, prefs.sub].filter(Boolean).join(', ') : '';
   modeBar.hidden = !showing;
+  showChannels();
   $('span', modeBar).textContent = showing;
   $('button', modeBar).textContent = mode ? 'Back to the feed' : 'Show everything';
+}
+
+// The same line has the channels when nothing is narrowed: a category or a search is about shops only.
+// Where, what and which filters are questions for the shops too, so the other channels hide them.
+function showChannels() {
+  const names = channelsOf(stored, channel);
+  channelBar.hidden = !names.length || !modeBar.hidden;
+  $('.bar').classList.toggle('own', !searches());
+  if ($$('button', channelBar).map((button) => button.textContent).join('\n') !== names.join('\n')) {
+    channelBar.replaceChildren(...names.map((name) => Object.assign(document.createElement('button'), {
+      type: 'button',
+      textContent: name,
+      onclick: () => {
+        if (channel === name) return;
+        channel = name;
+        restart();
+      },
+    })));
+  }
+  for (const button of $$('button', channelBar)) button.setAttribute('aria-pressed', button.textContent === channel);
 }
 
 $('#tab-local').onclick = () => {
@@ -768,15 +840,16 @@ function showProfile() {
     group.append(...chips);
     return group;
   };
-  const kindsOf = (category) => category.subs.map((sub) => `${category.id}/${sub.name}`);
+  // Kinds of stored ads come last, and only while there are such ads.
+  const categories = [...CATEGORIES, ...STORED_CATEGORIES.filter((category) => stored.some((card) => kindsOf(category).includes(card.kind)))];
   const box = $('#p-groups');
   const focused = $$('.pick', box).indexOf(document.activeElement); // redrawing must not drop the keyboard's place
   box.replaceChildren(...(starting
-    ? [row('What you are into', CATEGORIES.map((category) => {
+    ? [row('What you are into', categories.map((category) => {
       const all = kindsOf(category).every((kind) => picks.has(kind));
       return chip(category.name, all, () => set(kindsOf(category), !all));
     }))]
-    : CATEGORIES.flatMap((category) => [
+    : categories.flatMap((category) => [
       Object.assign(document.createElement('h3'), { textContent: category.name }),
       row(category.name, kindsOf(category).map((kind) => {
         const view = stance(shown[kind]);
@@ -1025,10 +1098,12 @@ for (const sheet of $$('.sheet')) {
   };
 }
 document.addEventListener('visibilitychange', () => {
+  closeEnded(); // timers stand still while a phone sleeps
   if (document.hidden && round) saveVisit(); // not while the opening question is still unanswered
   // Back after a long while in a page that stayed open: that is a new visit too, so the question comes again.
   if (!document.hidden && round && !recent() && !$('dialog[open]')) {
     picks.clear();
+    channel = FOR_YOU;
     openProfile(true);
     return;
   }

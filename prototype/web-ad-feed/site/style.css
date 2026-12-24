@@ -29,6 +29,12 @@ h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: i
 #mode { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 5px 5px 5px 14px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(16px); font-size: 13px; color: var(--dim); }
 #mode span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #mode button { min-height: 30px; padding: 0 12px; border-radius: 999px; background: #ffffff2b; color: var(--ink); font-weight: 600; font-size: 12px; }
+#channels { display: flex; width: fit-content; max-width: 100%; margin: 6px auto 0; padding: 3px; overflow-x: auto; scrollbar-width: none; border-radius: 999px; background: var(--glass); backdrop-filter: blur(16px); }
+#channels button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; color: var(--dim); font-weight: 600; font-size: 13px; white-space: nowrap; transition: background .4s, color .4s; }
+#channels [aria-pressed="true"] { background: #ffffff2b; color: var(--ink); }
+.bar.own > :not(#open-cart) { visibility: hidden; } /* they keep their place, so the channels do not jump */
+body:has(#channels:not([hidden])) .segments { top: calc(var(--top) + 114px); }
+body:has(#channels:not([hidden])) #toast { top: calc(var(--top) + 118px); }
 
 /* Feed */
 #feed { height: 100dvh; max-width: 520px; margin: 0 auto; overflow-y: scroll; overflow-anchor: none; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; }
@@ -72,6 +78,8 @@ video, .slides img { object-fit: contain; }
 .was:empty, .off:empty, .price:empty { display: none; }
 .rating { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--dim); }
 .rating svg { width: 12px; height: 12px; fill: var(--accent); stroke: none; }
+.credit { justify-self: start; display: flex; align-items: center; gap: 4px; min-height: 40px; margin-right: 60px; font-size: 13px; color: var(--ink); text-underline-offset: 3px; pointer-events: auto; }
+.credit svg { flex: none; width: 14px; height: 14px; }
 .visit { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; margin-top: 6px; padding: 0 16px; border-radius: 14px; background: #ffffffeb; color: #000; font-weight: 650; font-size: 15px; text-decoration: none; pointer-events: auto; transition: transform .2s; }
 .visit span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .visit svg { flex: none; width: 18px; height: 18px; stroke-width: 2.2; }

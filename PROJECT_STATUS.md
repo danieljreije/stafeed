@@ -11,11 +11,12 @@ _Last updated: 2026-12-24_ · "Stafeed" and "Adfeed" are working names.
 - **Live** at https://adfeed.pages.dev. Code, features, findings and tests: `prototype/web-ad-feed/README.md`.
 - **Two rules:** every ad links to a real store, and nobody checks ads one by one.
 - **In `main` since #77.** The live site is still published from the `prototype/web-ad-feed` branch; the README says how a change goes live.
-- **Its self-checks run on every PR**, as steps inside the required check `format, analyze, test`: `Adfeed test`, `Adfeed test, ad database in the page`, `Ad database test` (who may read and change what) and `Daily ad job without secrets`.
+- **Its self-checks run on every PR**, as steps inside the required check `format, analyze, test`: `Adfeed test`, `Adfeed test, ad database in the page`, `Ad database test` (who may read and change what, and free games) and `Daily ad job without secrets`.
 - **Database (#14, 2026-12-24):** the Supabase project `adfeed` (Europe) has the tables from `supabase/migrations/`, empty apart from the banned categories. With only the public key, reading and changing were all refused.
-- **Ad database (#88, 2026-12-24):** sources with an on/off switch, automatic checks, filter rules and a daily job (`.github/workflows/refresh-ads.yml`, 04:30 UTC, never a required check). The owner's steps are in the README under "The ad database". No source is approved, so nothing is stored yet. The migration `20261224000000_ad_database.sql` is **not applied to the real project yet**.
-- **Next, for the owner:** set up the ad database (5 steps in the README), #85 test with 20 people, #24 apply to Awin, #27 ask Shopify, #86 AdSense, #30 name and web address.
-- **Next, for an agent:** #79 free games, the first source for the ad database.
+- **Ad database (#88, 2026-12-24):** sources with an on/off switch, automatic checks, filter rules and a daily job (`.github/workflows/refresh-ads.yml`, 04:30 UTC, never a required check). The owner's steps are in the README under "The ad database". The migrations `20261224000000_ad_database.sql` and `20261224120000_channels_free_games.sql` are **not applied to the real project yet**.
+- **Channels and free games (#79, 2026-12-24):** For You, Shops and Free stuff. The free games come from GamerPower (`supabase/jobs/gamerpower.ts`), the first source. It is **switched off** until the owner turns it on, and the page then shows the channels by itself.
+- **Next, for the owner:** set up the ad database and switch on the free games (6 steps in the README), #85 test with 20 people, #24 apply to Awin, #27 ask Shopify, #86 AdSense, #30 name and web address.
+- **Next, for an agent:** the other sources in spec #76, such as #80 brand films and #83 ads that makers send us.
 
 ## Done (phone app)
 - #2 — 01 Data gateway + Fixtures; DummyJSON removed (2026-11-11)

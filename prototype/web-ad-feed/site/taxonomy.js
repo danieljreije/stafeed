@@ -88,6 +88,14 @@ export const KINDS = new Map(CATEGORIES.flatMap((category) => category.subs.map(
   { cats: sub.cats ?? [category.id], queries: sub.queries },
 ])));
 
+// Kinds of stored ads (#88) that Shopify is not searched for. A stored ad belongs to the kind named like its category
+// in the database; one whose category is not a kind here still shows, but teaches nothing.
+export const STORED_CATEGORIES = [
+  { id: 'free', name: 'Free games', subs: [{ name: 'Free games' }] },
+];
+export const kindsOf = (category) => category.subs.map((sub) => `${category.id}/${sub.name}`);
+export const ALL_KINDS = [...CATEGORIES, ...STORED_CATEGORIES].flatMap(kindsOf); // what taste can learn
+
 // The searches for one category or one subcategory, shuffled. The mixed feed picks by taste instead.
 export function sourcesFor(categoryId, subName) {
   return [...KINDS]

@@ -3,12 +3,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { MEDIA_HOSTS, toCard } from './site/catalog.js';
-import { DATABASE, cleanRules, hides, loadAds, loadRules, narrowPrice, toStoredCard } from './site/database.js';
+import { DATABASE, FOR_YOU, SHOPS, channelsOf, cleanRules, hides, loadAds, loadRules, narrowPrice, storedIn, toStoredCard } from './site/database.js';
+import { ALL_KINDS } from './site/taxonomy.js';
 
 const here = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const row = (extra = {}) => ({
   id: 'lamps:1',
   source_name: 'Lamps',
+  channel: 'Shops',
+  credit_url: null,
+  category: 'Lighting',
   title: 'Desk lamp',
   shop: 'Lamp House',
   link: 'https://lamps.example/1',
@@ -71,7 +75,7 @@ assert.deepEqual(card.images, ['https://cdn.shopify.com/a.jpg']);
 assert.equal(toStoredCard(row({ monetisation: 'affiliate' })).earns, true, 'an ad that earns says so');
 assert.equal(toStoredCard(row({ title: '<img src=x onerror=alert(1)>' })).title, '<img src=x onerror=alert(1)>', 'kept as text, which is how the page shows it');
 assert.equal(toStoredCard(row({ title: 'x'.repeat(5000) })).title.length, 200);
-for (const bad of [null, 7, 'x', [], row({ id: 5 }), row({ id: '' }), row({ title: ' ' }), row({ shop: {} }), row({ source_name: null }), row({ link: 'http://lamps.example' }),
+for (const bad of [null, 7, 'x', [], row({ id: 5 }), row({ id: '' }), row({ title: ' ' }), row({ shop: {} }), row({ source_name: null }), row({ channel: null }), row({ credit_url: 'javascript:alert(1)' }), row({ credit_url: 5 }), row({ link: 'http://lamps.example' }),
   row({ link: 'https://user:pass@lamps.example' }), row({ link: 'data:text/html,x' }), row({ media: null }), row({ media: [null] }), row({ media: 'x' }),
   row({ media: [{ kind: 'image', url: 'https://tracker.example/a.jpg' }] }), row({ media: [{ kind: 'script', url: 'https://cdn.shopify.com/a.js' }] }),
   row({ ends_at: '2020-01-01T00:00:00Z' }), row({ ends_at: 'soon' })]) {
@@ -80,6 +84,37 @@ for (const bad of [null, 7, 'x', [], row({ id: 5 }), row({ id: '' }), row({ titl
 const clip = toStoredCard(row({ media: [{ kind: 'video', url: 'https://cdn.shopify.com/a.mp4', poster_url: 'https://tracker.example/p.jpg' }] }));
 assert.equal(clip.video, 'https://cdn.shopify.com/a.mp4');
 assert.equal(clip.poster, null, 'a poster from elsewhere is dropped');
+
+// Free games (#79): they read as free, link back, and belong to a kind taste can learn.
+const game = (extra = {}) => row({ id: 'gamerpower:1', source_name: 'GamerPower', channel: 'Free stuff', credit_url: 'https://www.gamerpower.com/', title: 'Paper Boats',
+  shop: 'Epic Games Store', category: 'Free games', price_minor: 0, media: [{ kind: 'image', url: 'https://www.gamerpower.com/offers/1b/a.jpg' }], ...extra });
+const free = toStoredCard(game());
+assert.equal(free.price, 'Free');
+assert.equal(free.earns, false);
+assert.equal(free.credit, 'https://www.gamerpower.com/');
+assert.ok(ALL_KINDS.includes(free.kind));
+assert.equal(card.price, '$19.99');
+assert.equal(card.free, false);
+assert.equal(card.credit, null);
+assert.equal(card.kind, 'hg/Lighting', 'a stored lamp teaches the same as a lamp from Shopify');
+assert.equal(toStoredCard(row({ category: 'Boats' })).kind, undefined, 'an unknown category still shows');
+
+// Channels: a name appears with its first ad and goes with its last, and a new one needs no code.
+const now = Date.parse('2027-01-01T00:00:00Z');
+const film = { ...free, id: 'film', channel: 'Brand films' };
+const over = { ...free, id: 'over', endsAt: now };
+assert.deepEqual(channelsOf([], FOR_YOU, now), [], 'no stored ads: nothing to choose, as before');
+assert.deepEqual(channelsOf([card], FOR_YOU, now), [], 'stored shop ads are in Shops already');
+assert.deepEqual(channelsOf([over], FOR_YOU, now), [], 'an offer that is over does not count');
+assert.deepEqual(channelsOf([free, card, free], SHOPS, now), [FOR_YOU, SHOPS, 'Free stuff']);
+assert.deepEqual(channelsOf([free, film], FOR_YOU, now), [FOR_YOU, SHOPS, 'Free stuff', 'Brand films']);
+assert.deepEqual(channelsOf([], 'Free stuff', now), [FOR_YOU, SHOPS, 'Free stuff'], 'whoever is in it can still leave');
+const all = [free, film, card, over];
+const ids = (channel, seen = []) => storedIn(channel, all, new Set(seen), now).map((c) => c.id);
+assert.deepEqual(ids(FOR_YOU), ['gamerpower:1', 'film', 'lamps:1']);
+assert.deepEqual(ids(SHOPS), ['lamps:1']);
+assert.deepEqual(ids('Free stuff'), ['gamerpower:1'], 'never one that is over');
+assert.deepEqual(ids(FOR_YOU, ['film']), ['gamerpower:1', 'lamps:1']);
 
 // Filter rules on live ads: the same cases as the database (supabase/tests/ad_database.test.ts), on a real Shopify card.
 const cases = JSON.parse(here('../../shared/ads/hide_rule_cases.json'));
@@ -113,15 +148,15 @@ assert.deepEqual(cleanRules(cleanRules([{ word: 'gun' }])), cleanRules([{ word: 
 // Prices: an ad without one never matches, and dollar rules go into the search, because Shopify answers in other currencies.
 const under = cleanRules([{ price_under: 5, currency: 'USD' }]);
 assert.equal(hides(under, { title: 'Lamp' }, 'LB'), false);
-const over = (extra) => cleanRules([{ price_over: 500, currency: 'USD', ...extra }]);
-assert.deepEqual(narrowPrice(over(), undefined, [], 'LB'), { max: 500 });
-assert.deepEqual(narrowPrice(over(), { min: 250 }, [], 'LB'), { min: 250, max: 500 }, 'with the Shopper’s own filter');
-assert.deepEqual(narrowPrice(over(), { max: 25 }, [], 'LB'), { max: 25 });
+const above = (extra) => cleanRules([{ price_over: 500, currency: 'USD', ...extra }]);
+assert.deepEqual(narrowPrice(above(), undefined, [], 'LB'), { max: 500 });
+assert.deepEqual(narrowPrice(above(), { min: 250 }, [], 'LB'), { min: 250, max: 500 }, 'with the Shopper’s own filter');
+assert.deepEqual(narrowPrice(above(), { max: 25 }, [], 'LB'), { max: 25 });
 assert.deepEqual(narrowPrice(under, undefined, [], 'LB'), { min: 5 });
-assert.equal(narrowPrice(over({ word: 'lamp' }), undefined, [], 'LB'), undefined, 'a rule about some ads only does not limit the search');
-assert.equal(narrowPrice(over({ country: 'US' }), undefined, [], 'LB'), undefined);
-assert.equal(narrowPrice(over({ currency: 'EUR' }), undefined, [], 'LB'), undefined);
-assert.equal(narrowPrice(over({ category: 'Shoes' }), undefined, ['hg', 'Home', 'Lighting'], 'LB'), undefined);
-assert.deepEqual(narrowPrice(over({ category: 'home' }), undefined, ['hg', 'Home', 'Lighting'], 'LB'), { max: 500 });
+assert.equal(narrowPrice(above({ word: 'lamp' }), undefined, [], 'LB'), undefined, 'a rule about some ads only does not limit the search');
+assert.equal(narrowPrice(above({ country: 'US' }), undefined, [], 'LB'), undefined);
+assert.equal(narrowPrice(above({ currency: 'EUR' }), undefined, [], 'LB'), undefined);
+assert.equal(narrowPrice(above({ category: 'Shoes' }), undefined, ['hg', 'Home', 'Lighting'], 'LB'), undefined);
+assert.deepEqual(narrowPrice(above({ category: 'home' }), undefined, ['hg', 'Home', 'Lighting'], 'LB'), { max: 500 });
 assert.equal(narrowPrice([], undefined, [], 'LB'), undefined, 'no rules: the search is unchanged');
 console.log('ok');

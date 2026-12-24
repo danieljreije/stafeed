@@ -1,8 +1,8 @@
 // Run: node prototype/web-ad-feed/catalog.test.mjs
 import assert from 'node:assert/strict';
 import { buildSearch, formatPrice, freshCart, toCard } from './site/catalog.js';
-import { cleanScores, learn, pick, setLiked, stance, weight } from './site/taste.js';
-import { CATEGORIES, KINDS, sourcesFor } from './site/taxonomy.js';
+import { chance, cleanScores, learn, pick, setLiked, stance, weight } from './site/taste.js';
+import { ALL_KINDS, CATEGORIES, KINDS, sourcesFor } from './site/taxonomy.js';
 import { COUNTRIES, countryOf } from './site/zones.js';
 
 const mp4 = (height) => ({ url: `https://cdn.shopify.com/${height}.mp4`, mime_type: 'video/mp4', height, width: height });
@@ -211,6 +211,18 @@ for (let i = 0; i < 150; i++) {
 const laid = setLiked(learned, fashion, true);
 assert.ok(fashion.every((kind) => laid[kind] === 9 && stance(faded[kind]) === ''), 'a pick holds only while it is laid over');
 assert.ok(fashion.every((kind) => !(kind in learned)), 'laying picks over leaves the learned scores as they were');
+
+// Stored ads in the mixed feed: now and then, more for who likes them, less for who skips them or picked something else.
+const FREE = 'free/Free games';
+const often = (saved) => chance(FREE, kinds, saved);
+assert.equal(often({}), 0.25);
+assert.ok(often(learn({}, FREE, 'visit')) > 0.5);
+assert.ok(often(setLiked({}, [FREE], true)) > 0.8);
+assert.ok(often({ [FREE]: -3 }) > 0 && often({ [FREE]: -3 }) < 0.12, 'skipped ones get rare but can come back');
+assert.ok(often(setLiked({}, fashion, true)) < 0.1);
+assert.ok(ALL_KINDS.includes(FREE) && !KINDS.has(FREE), 'taste knows free games, Shopify is never searched for them');
+assert.equal(new Set(ALL_KINDS.map((kind) => kind.split('/')[1])).size, ALL_KINDS.length, 'kinds have different names, so a stored ad finds its own');
+assert.deepEqual(cleanScores({ [FREE]: 4 }, ALL_KINDS), { [FREE]: 4 });
 
 // Countries
 assert.equal(countryOf('Asia/Beirut'), 'LB');
