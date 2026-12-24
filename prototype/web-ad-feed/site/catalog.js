@@ -8,7 +8,8 @@ const MAX_SLIDES = 5;
 const MAX_PAGE = 50; // the catalog's own page limit; anything past it is ignored
 const MAX_TEXT = 200; // seller-written titles and names longer than this are cut
 const MAX_CART = 500;
-const MEDIA_HOST = 'cdn.shopify.com';
+// Where photos and videos may load from. A new source adds its host here, in _headers and in index.html.
+export const MEDIA_HOSTS = ['cdn.shopify.com'];
 
 async function call(name, catalog) {
   const send = () => fetch(ENDPOINT, {
@@ -88,7 +89,7 @@ export function buildSearch(filters, source, cursor) {
       ...(country && { ships_to: { country } }),
       ...(country && local && { ships_from: [{ country }] }),
       ...(source.cats?.length && { categories: source.cats }),
-      ...(price && { price: { ...(price.min && { min: price.min * 100 }), ...(price.max && { max: price.max * 100 }) } }), // US dollars to cents
+      ...(price && { price: { ...(price.min && { min: Math.round(price.min * 100) }), ...(price.max !== undefined && { max: Math.round(price.max * 100) }) } }), // US dollars to cents
       ...(tiers?.length && { price_tier: tiers }),
       ...(Object.keys(variant).length && { rating: { variant } }),
       ...(condition && { condition: [condition] }),
@@ -139,6 +140,7 @@ function cardOf(product, { photos = false, soldOut = false, delivers = false } =
     seller,
     link: variant.url,
     available,
+    cost: variant.price, // for the owner's filter rules
     price: formatPrice(variant.price),
     was: onSale ? formatPrice(was) : '',
     off: onSale ? Math.round((1 - variant.price.amount / was.amount) * 100) : 0,
@@ -173,12 +175,12 @@ function deliversTo(variant) {
 const isId = (id) => typeof id === 'string' && id.length < 200 && id.startsWith('gid://shopify/');
 
 // Seller-written text, trimmed and cut to a length a screen can show. '' for anything that is not text.
-function text(value) {
+export function text(value) {
   return typeof value === 'string' ? value.trim().slice(0, MAX_TEXT) : '';
 }
 
 // A link the Shopper can be sent to: https, with no user name or password hidden in it.
-function isHttps(url) {
+export function isHttps(url) {
   try {
     const { protocol, username, password } = new URL(url);
     return protocol === 'https:' && !username && !password;
@@ -187,11 +189,11 @@ function isHttps(url) {
   }
 }
 
-// Photos and videos load only from Shopify's own CDN, so sellers cannot point the page at trackers.
-// The page's Content-Security-Policy allows the same single host.
-function isMedia(url) {
+// Photos and videos load only from known hosts, so sellers cannot point the page at trackers.
+// The page's Content-Security-Policy allows the same hosts.
+export function isMedia(url) {
   try {
-    return isHttps(url) && new URL(url).hostname === MEDIA_HOST;
+    return isHttps(url) && MEDIA_HOSTS.includes(new URL(url).hostname);
   } catch {
     return false;
   }
@@ -201,10 +203,17 @@ function isMedia(url) {
 const NO_DECIMALS = 'BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF'.split(' ');
 const THREE_DECIMALS = 'BHD IQD JOD KWD LYD OMR TND'.split(' ');
 
+const digitsOf = (currency) => (NO_DECIMALS.includes(currency) ? 0 : THREE_DECIMALS.includes(currency) ? 3 : 2);
+
+// 1999 cents as 19.99. NaN when there is no usable price.
+export function majorUnits(price) {
+  return Number.isFinite(price?.amount) ? price.amount / 10 ** digitsOf(price.currency) : NaN;
+}
+
 export function formatPrice(price, locale) {
-  if (!Number.isFinite(price?.amount)) return '';
-  const digits = NO_DECIMALS.includes(price.currency) ? 0 : THREE_DECIMALS.includes(price.currency) ? 3 : 2;
-  const value = price.amount / 10 ** digits;
+  const value = majorUnits(price);
+  if (Number.isNaN(value)) return '';
+  const digits = digitsOf(price.currency);
   try {
     return new Intl.NumberFormat(locale, {
       style: 'currency',

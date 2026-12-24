@@ -60,6 +60,24 @@ jobs:
         if: ${{ !cancelled() }}
         run: node prototype/web-ad-feed/catalog.test.mjs
 
+      - name: Adfeed test, ad database in the page
+        if: ${{ !cancelled() }}
+        run: node prototype/web-ad-feed/database.test.mjs
+
+      # Who may read and change the ad database (#88). The `backend` job runs
+      # this too, but only this job can block a merge.
+      - name: Ad database test
+        if: ${{ !cancelled() }}
+        working-directory: supabase
+        run: |
+          npm ci
+          npx vitest run tests/ad_database.test.ts tests/link_check.test.ts
+
+      # Without the secrets the daily job must end quietly.
+      - name: Daily ad job without secrets
+        if: ${{ !cancelled() }}
+        run: node supabase/jobs/refresh_ads.ts
+
   # Golden check (ticket #35): screens that look different from the saved
   # images in test/goldens/goldens/ fail the build. Required check name:
   # "goldens" (recorded in PROJECT_STATUS.md). After an intended UI change,

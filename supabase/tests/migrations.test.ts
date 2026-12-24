@@ -2,35 +2,17 @@
 // in-process Postgres, so no live Supabase project is needed), and the
 // schema holds the whole Fixture catalog.
 
-/// <reference types="node" />
-
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import fixtures from '../functions/_shared/fixtures/fixtures.json' with { type: 'json' };
 import { PROHIBITED_CATEGORIES } from '../functions/_shared/prohibited.ts';
-
-const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
-
-function migrationFiles(): string[] {
-  return readdirSync(migrationsDir)
-    .filter((name) => name.endsWith('.sql'))
-    .sort();
-}
-
-async function migratedDb(): Promise<PGlite> {
-  const db = new PGlite();
-  for (const name of migrationFiles()) {
-    await db.exec(readFileSync(join(migrationsDir, name), 'utf8'));
-  }
-  return db;
-}
+import { migratedDb, migrationFiles } from './support/migrated_db.ts';
 
 async function loadFixtures(db: PGlite): Promise<void> {
+  await db.query(
+    "insert into sources (id, name, store_hosts) values ('fixtures', 'Sample data', '{example.com}')",
+  );
   for (const category of fixtures.categories) {
     await db.query('insert into categories (id, label) values ($1, $2)', [
       category.id,
@@ -98,10 +80,12 @@ describe('migrations', () => {
     expect(rows.map((r) => r.relname)).toEqual([
       'brands',
       'categories',
+      'hide_rules',
       'media_assets',
       'merchants',
       'offers',
       'products',
+      'sources',
     ]);
     for (const row of rows) expect(row.relrowsecurity).toBe(true);
   });

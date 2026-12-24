@@ -11,10 +11,11 @@ _Last updated: 2026-12-24_ · "Stafeed" and "Adfeed" are working names.
 - **Live** at https://adfeed.pages.dev. Code, features, findings and tests: `prototype/web-ad-feed/README.md`.
 - **Two rules:** every ad links to a real store, and nobody checks ads one by one.
 - **In `main` since #77.** The live site is still published from the `prototype/web-ad-feed` branch; the README says how a change goes live.
-- **Its self-check runs on every PR**, as the step `Adfeed test` inside the required check `format, analyze, test`.
-- **Database (#14, 2026-12-24):** the Supabase project `adfeed` (Europe) has the tables from `supabase/migrations/`, empty apart from the banned categories. With only the public key, reading and changing were all refused. Nothing reads it yet: that is #88.
-- **Next, for the owner:** #85 test with 20 people, #24 apply to Awin, #27 ask Shopify, #86 AdSense, #30 name and web address.
-- **Next, for an agent:** #88 the ad database.
+- **Its self-checks run on every PR**, as steps inside the required check `format, analyze, test`: `Adfeed test`, `Adfeed test, ad database in the page`, `Ad database test` (who may read and change what) and `Daily ad job without secrets`.
+- **Database (#14, 2026-12-24):** the Supabase project `adfeed` (Europe) has the tables from `supabase/migrations/`, empty apart from the banned categories. With only the public key, reading and changing were all refused.
+- **Ad database (#88, 2026-12-24):** sources with an on/off switch, automatic checks, filter rules and a daily job (`.github/workflows/refresh-ads.yml`, 04:30 UTC, never a required check). The owner's steps are in the README under "The ad database". No source is approved, so nothing is stored yet. The migration `20261224000000_ad_database.sql` is **not applied to the real project yet**.
+- **Next, for the owner:** set up the ad database (5 steps in the README), #85 test with 20 people, #24 apply to Awin, #27 ask Shopify, #86 AdSense, #30 name and web address.
+- **Next, for an agent:** #79 free games, the first source for the ad database.
 
 ## Done (phone app)
 - #2 — 01 Data gateway + Fixtures; DummyJSON removed (2026-11-11)
@@ -169,7 +170,7 @@ _Last updated: 2026-12-24_ · "Stafeed" and "Adfeed" are working names.
 - Tests: `test/features/shopping_sessions/` (session feed, provider and storage, whole-app flows).
 
 ## Backend first slice (#15)
-- **`supabase/`** beside the Flutter app (ADR-0001). TypeScript Edge Functions plus versioned migrations. Nothing is deployed: there's no Supabase project yet (#14).
+- **`supabase/`** beside the Flutter app (ADR-0001). TypeScript Edge Functions plus versioned migrations. No Edge Function is deployed. The Supabase project exists since 2026-12-24 (#14).
 - **Migration** `supabase/migrations/20261114000000_catalog.sql` adds `brands`, `merchants`, `categories`, `products`, `offers` and `media_assets`. Prices are integer minor units plus an ISO currency code. Each Offer has its ships-to countries, a destination URL kept as given, availability and monetisation (`sponsored` / `affiliate` / `pay_per_click` / `none`). The prohibited categories (adult, weapons, tobacco, drugs, counterfeits, gambling, dangerous goods) are seeded with `prohibited = true`. `updated_at` is kept current by a trigger. Row level security is on for every table with no policies, so the anon key reads nothing directly; the functions read server-side. Shopper tables and their policies come with #17.
 - **Ad source interface** (spec Seam 2), in `supabase/functions/_shared/ad_source.ts`: each source declares its supported filters and its monetisation types, searches candidates (Products and Brand Ads) for a Destination Country, category and search, and fetches one Product fresh. Every source goes through `source_guard.ts`, which drops prohibited categories and Offers that don't ship to the Destination Country, whatever the source returned.
 - **Fixture source** (`fixture_source.ts`) serves a copy of the app's Fixtures (`_shared/fixtures/fixtures.json`: 56 Products, 3 Brand Ads, 5 categories) with the same rules as the app's Fixture gateway. **If you change the app's Fixtures, change that file too**: the Flutter test `test/features/feed/data/server_fixtures_test.dart` fails when the two differ.
@@ -216,7 +217,7 @@ _Last updated: 2026-12-24_ · "Stafeed" and "Adfeed" are working names.
 ## CI gate (#32)
 - Workflow: `.github/workflows/ci.yml` (`CI`), runs on every PR to `main` on `ubuntu-latest`, Flutter pinned to 3.47.2 stable.
 - Required checks on `main` (branch protection, #37): **`format, analyze, test`** and **`goldens`** (#35, required since 2026-11-13). The first is shown in the PR checks list as `CI / format, analyze, test (pull_request)`.
-- Steps inside that check: `dart format --set-exit-if-changed`, `flutter analyze`, `flutter test --exclude-tags golden` (goldens have their own check, below) and Adfeed's self-check (#77). Analyze and test still run when format fails, so one run reports every problem.
+- Steps inside that check: `dart format --set-exit-if-changed`, `flutter analyze`, `flutter test --exclude-tags golden` (goldens have their own check, below) and Adfeed's self-checks (#77, #88). Analyze and test still run when format fails, so one run reports every problem.
 - Proven 2026-11-12: green on PR #46 ([run](https://github.com/danieljreije/stafeed/actions/runs/43303624382)); red on deliberately broken PR #47 (format error + failing test, both caught; [run](https://github.com/danieljreije/stafeed/actions/runs/43303652959)), closed unmerged.
 - **`web end-to-end`** (#36) also runs on every PR. It becomes required once PR #53 merges. Each check has its own section below.
 
@@ -302,7 +303,7 @@ _Last updated: 2026-12-24_ · "Stafeed" and "Adfeed" are working names.
 
 ## Verification
 - `dart format`, `flutter analyze` (no issues), `flutter test`: passing on Windows as of #10 merged with #15, #26 and the sample-pictures fix (#71).
-- Backend (`supabase/`): type check, lint, 37 tests passing as of #71.
+- Backend (`supabase/`): type check, lint, 148 tests passing as of #88.
 - Android: built and tested every night by the Nightly Android check (#39).
 
 ## Known gaps carried forward

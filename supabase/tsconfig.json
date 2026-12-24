@@ -20,5 +20,5 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": ["functions/**/*.ts", "tests/**/*.ts", "types/**/*.d.ts", "*.ts"]
+  "include": ["functions/**/*.ts", "jobs/**/*.ts", "tests/**/*.ts", "types/**/*.d.ts", "*.ts"]
 }
