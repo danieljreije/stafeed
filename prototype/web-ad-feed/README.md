@@ -1,8 +1,10 @@
-# Adfeed (web ad feed prototype)
+# Adfeed, the ad hub
 
 Live at **https://adfeed.pages.dev** (Cloudflare Pages project `adfeed`).
 
-A meme experiment beside the real Stafeed app: an "app made of ads" as a plain web page with live Shopify catalog products. It lives only on the `prototype/web-ad-feed` branch. The Flutter app, backend, spec and ADRs on `main` are the long-term plan and stay unchanged; this does not replace them.
+An "app made of ads": a plain web page, today with live Shopify catalog products. It began as an experiment and is the main product of this repo since 2026-12-24 (ADR-0004). The plan is issue #76. The Flutter phone app is paused.
+
+Two rules for every ad: it links to a real store where people can buy, and nobody checks ads one by one.
 
 The public site is `site/`; everything next to it (this README, tests, probe, dev server) is never deployed.
 
@@ -11,6 +13,21 @@ Run it (from the repo root), then open http://localhost:8731:
     python prototype/web-ad-feed/serve.py
 
 `serve.py` serves `site/` the way Cloudflare will: it sends the headers in `site/_headers` and hides that file. It also turns caching off, so an edit always shows up on reload.
+
+## How a change goes live
+
+`main` holds the work. The live site is published from the `prototype/web-ad-feed` branch, so merging to `main` changes nothing for visitors.
+
+1. The change is merged to `main` through a pull request. CI runs the self-check on every one.
+2. The owner says yes to going live.
+3. Move the live branch forward to `main`, never with force:
+
+       git fetch origin
+       git push origin origin/main:prototype/web-ad-feed
+
+4. Check the live site (see step 4 below).
+
+To undo, revert the change on `main` through a pull request and do step 3 again. **Never delete the `prototype/web-ad-feed` branch**, and never open a pull request from it: GitHub deletes the branch of a merged pull request in this repo.
 
 ## Deploy on Cloudflare Pages
 
@@ -62,7 +79,7 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 - **Lean back.** When an ad has played through (at least 6 seconds, at most 20), the feed moves to the next one. It can be turned off under Playback. Controls fade after a few seconds of watching and return on any touch. While it plays, the page asks the browser to keep the screen on; pausing by hand lets it sleep again.
 - **Minimal screen.** Three controls on top (browse, place, cart) and three on each ad (cart, sound, more). Categories, filters, similar and share live in sheets.
 - **Cart.** Saved listings, kept on the device. Opening it asks Shopify for fresh price and stock. It is a list of links, not a checkout.
-- Label: UNPAID AD, on this branch only. ADR-0002's NOT AN AD rule still holds for the real app. Tone: `docs/TONE_OF_VOICE.md`.
+- Label: UNPAID AD, in Adfeed only. ADR-0002's NOT AN AD rule holds for the phone app. Tone: `docs/TONE_OF_VOICE.md`.
 - Out: accounts, a backend, money or affiliate links. See `docs/research/paid-ads-for-the-web-feed.md` for what paid ads would take.
 
 ## Findings

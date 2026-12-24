@@ -1,12 +1,22 @@
 # Stafeed — Project Status
 
-_Last updated: 2026-11-17_ · "Stafeed" is a working name.
+_Last updated: 2026-12-24_ · "Stafeed" and "Adfeed" are working names.
 
-- Spec: [#1](https://github.com/danieljreije/stafeed/issues/1) — tickets are its sub-issues (#2–#30), with native "blocked by" links
+- **Main product: Adfeed, the ad hub** (ADR-0004). Spec: [#76](https://github.com/danieljreije/stafeed/issues/76) — tickets are its sub-issues, with native "blocked by" links
+- **Paused: the phone app.** Spec: [#1](https://github.com/danieljreije/stafeed/issues/1). Its open tickets carry the label `paused`, except #24 and #25 (Awin), which Adfeed now uses
 - Glossary: `CONTEXT.md` · Decisions: `docs/adr/` · Background vision: `docs/STAFEED_PRODUCT_SPEC.md`
 - Superseded by the spec: `docs/STAFEED_ROADMAP.md` (kept for history)
 
-## Done
+## Adfeed (#76)
+- **Live** at https://adfeed.pages.dev. Code, features, findings and tests: `prototype/web-ad-feed/README.md`.
+- **Two rules:** every ad links to a real store, and nobody checks ads one by one.
+- **In `main` since #77.** The live site is still published from the `prototype/web-ad-feed` branch; the README says how a change goes live.
+- **Its self-check runs on every PR**, as the step `Adfeed test` inside the required check `format, analyze, test`.
+- **Database (#14, 2026-12-24):** the Supabase project `adfeed` (Europe) has the tables from `supabase/migrations/`, empty apart from the banned categories. With only the public key, reading and changing were all refused. Nothing reads it yet: that is #88.
+- **Next, for the owner:** #85 test with 20 people, #24 apply to Awin, #27 ask Shopify, #86 AdSense, #30 name and web address.
+- **Next, for an agent:** #88 the ad database.
+
+## Done (phone app)
 - #2 — 01 Data gateway + Fixtures; DummyJSON removed (2026-11-11)
 - #3 — 02 Reliable feed: paging, stale results, retry, refresh, states (2026-11-13, built by the orchestrator)
 - #4 — 03 Feed Item kinds & labels: AD label, Brand Ads, Not an Ad (2026-11-13, built by the orchestrator)
@@ -19,15 +29,6 @@ _Last updated: 2026-11-17_ · "Stafeed" is a working name.
 - #26 — 25 Research: pay-per-click shopping networks (2026-11-14, by the orchestrator)
 - #11 — 10 Shopping Sessions (2026-11-15)
 - #16 — 15 Ranking in TypeScript (shared scenarios) (2026-11-17)
-
-## Start now (no blockers)
-| Ticket | Who |
-|---|---|
-| #5 — 04 Video-feed prototype | Local agent (Flutter) + real Android phone |
-| #14 — 13 Create Supabase project | You |
-| #24 — 23 Apply to Awin; launch country | You |
-| #27 — 26 Apply for Shopify Catalog access | You |
-| #30 — 29 Final name & store IDs | You (before first store upload) |
 
 ## Reliable feed (#3)
 - The feed controller (`lib/app/features/feed/providers/feed_provider.dart`) gives every list a generation number. A new filter, a retry of the first page or a successful refresh starts a new generation, and any answer asked for by an older one is dropped. So a slow request can't overwrite a newer feed, add to it, or switch off its spinner, including when the Shopper goes from filter A to B and back to A.
@@ -215,7 +216,7 @@ _Last updated: 2026-11-17_ · "Stafeed" is a working name.
 ## CI gate (#32)
 - Workflow: `.github/workflows/ci.yml` (`CI`), runs on every PR to `main` on `ubuntu-latest`, Flutter pinned to 3.47.2 stable.
 - Required checks on `main` (branch protection, #37): **`format, analyze, test`** and **`goldens`** (#35, required since 2026-11-13). The first is shown in the PR checks list as `CI / format, analyze, test (pull_request)`.
-- Steps inside that check: `dart format --set-exit-if-changed`, `flutter analyze`, `flutter test --exclude-tags golden` (goldens have their own check, below). Analyze and test still run when format fails, so one run reports every problem.
+- Steps inside that check: `dart format --set-exit-if-changed`, `flutter analyze`, `flutter test --exclude-tags golden` (goldens have their own check, below) and Adfeed's self-check (#77). Analyze and test still run when format fails, so one run reports every problem.
 - Proven 2026-11-12: green on PR #46 ([run](https://github.com/danieljreije/stafeed/actions/runs/43303624382)); red on deliberately broken PR #47 (format error + failing test, both caught; [run](https://github.com/danieljreije/stafeed/actions/runs/43303652959)), closed unmerged.
 - **`web end-to-end`** (#36) also runs on every PR. It becomes required once PR #53 merges. Each check has its own section below.
 
@@ -264,7 +265,7 @@ _Last updated: 2026-11-17_ · "Stafeed" is a working name.
 
 ## Orchestrator (#38 dry run, #41 live)
 - **Removed 2026-11-15** at the owner's request: the `stafeed-orchestrator` scheduled task is deleted and no longer runs. Work now happens in direct sessions with the owner. The run prompt stays in `docs/agents/` for reference. The notes below describe how it worked.
-- Run prompt: `docs/agents/orchestrator-run.md`, with a `DRY_RUN` switch (missing switch = dry run). Picks the first ticket in spec order (#31's sub-issues, then #1's) that is open, `ready-for-agent`, unassigned, has no open blockers and no PR; claims it, builds it test-first in a worktree off `main` (under `.claude/worktrees/`), opens a PR with `PROJECT_STATUS.md` updated, turns on auto-merge and follows CI. It never weakens, skips or deletes a test to get green.
+- Run prompt: `docs/agents/orchestrator-run.md`, with a `DRY_RUN` switch (missing switch = dry run). Picks the first ticket in spec order (#31's sub-issues, then #76's; #1's until 2026-12-24) that is open, `ready-for-agent`, unassigned, has no open blockers and no PR; claims it, builds it test-first in a worktree off `main` (under `.claude/worktrees/`), opens a PR with `PROJECT_STATUS.md` updated, turns on auto-merge and follows CI. It never weakens, skips or deletes a test to get green.
 - Give-up path: after two red attempts, any permission block, or a ticket that can't be done as written, it comments on the ticket (`Stafeed orchestrator gave up: ...`), unassigns itself, swaps `ready-for-agent` for `ready-for-human`, sends you a push notification and stops. The next run skips that ticket and takes the next one.
 - Scheduled task: `stafeed-orchestrator` (Claude desktop app, on this PC), prompt in `docs/agents/orchestrator-scheduled-task.md`. Auto mode, never bypass-permissions; `.claude/settings.json` allows `flutter`, `dart`, `git`, `gh`. It only runs while the PC is on and the Claude app is open.
 - **Live since 2026-11-13**: every two hours (cron `0 */2 * * *`, local time, plus a few minutes' delay), one ticket per run.
@@ -284,7 +285,7 @@ _Last updated: 2026-11-17_ · "Stafeed" is a working name.
 - Pausing never loses work: an open orchestrator PR is picked up again by the next run (step 0 of the run prompt).
 
 ## Daily summary (#43)
-- Workflow: `.github/workflows/daily-summary.yml` (`Daily summary`). Runs every day at 06:00 UTC on `main` and posts **one comment on spec [#1](https://github.com/danieljreije/stafeed/issues/1)**, written by `github-actions[bot]`. **Not a PR check**: never add it to the required checks.
+- Workflow: `.github/workflows/daily-summary.yml` (`Daily summary`). Runs every day at 06:00 UTC on `main` and posts **one comment on spec [#76](https://github.com/danieljreije/stafeed/issues/76)** (on #1 until 2026-12-24), written by `github-actions[bot]`. **Not a PR check**: never add it to the required checks.
 - The comment lists, since the last summary (or the last 24 hours when there is none yet):
   - **Merged**: PRs merged, newest first.
   - **Failed**: failed workflow runs, one line per workflow and PR (or branch), with the count and a link to the latest run. This covers red CI on PRs and a failed Nightly Android check; a run that timed out or could not start counts as failed. A run counts on the day it finished.

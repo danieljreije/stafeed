@@ -1,8 +1,8 @@
-// Posts the daily summary on spec #1 (ticket #43). Run once a day by
+// Posts the daily summary on spec #76 (ticket #43). Run once a day by
 // `.github/workflows/daily-summary.yml`.
 //
 //   dart run tool/daily_summary.dart          prints the summary, posts nothing
-//   dart run tool/daily_summary.dart --post   posts it as one comment on #1
+//   dart run tool/daily_summary.dart --post   posts it as one comment on #76
 //
 // It talks to GitHub through the `gh` CLI, so it uses whatever login `gh`
 // has (in CI: the workflow's token). Set GH_EXE when `gh` is not on PATH.

@@ -9,17 +9,17 @@ void main() {
 
   setUp(() {
     github = FakeGitHub();
-    github.subIssues[1] = [ticket(4, '03: Feed Item kinds & labels')];
+    github.subIssues[76] = [ticket(4, '03: Feed Item kinds & labels')];
   });
 
   Future<String> postedSummary() async {
     await runDailySummary(github, now: now, post: true);
     expect(github.postedComments, hasLength(1));
-    expect(github.postedComments.single.issue, 1);
+    expect(github.postedComments.single.issue, 76);
     return github.postedComments.single.body;
   }
 
-  test('a quiet day posts one short "no activity" comment on spec #1 '
+  test('a quiet day posts one short "no activity" comment on spec #76 '
       'that still names the next ticket', () async {
     final body = await postedSummary();
 
@@ -80,7 +80,7 @@ void main() {
     });
 
     test('says so when no ticket is ready', () async {
-      github.subIssues[1] = [
+      github.subIssues[76] = [
         ticket(5, 'Video prototype', labels: ['ready-for-human']),
       ];
 
@@ -270,7 +270,7 @@ void main() {
           mergedAt: '2026-11-12T05:00:00Z',
         ),
       ]);
-      github.comments[1] = [
+      github.comments[76] = [
         comment(
           '${summaryMarker(DateTime.utc(2026, 11, 11, 6))}\nNo activity.',
           at: '2026-11-11T06:01:00Z',
@@ -358,7 +358,7 @@ void main() {
         for (var n = 300; n > 100; n--)
           pull(n, 'Old PR $n', branch: 'b$n', mergedAt: '2026-10-01T00:00:00Z'),
       ]);
-      github.subIssues[1] = [ticket(4, 'Has a PR far down the list')];
+      github.subIssues[76] = [ticket(4, 'Has a PR far down the list')];
       github.pulls.add(
         pull(
           100,
