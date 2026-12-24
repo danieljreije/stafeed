@@ -1,10 +1,12 @@
 import { freshCart, lookup, photosOf, search } from './catalog.js';
+import { DATABASE, cleanRules, hides, loadAds, loadRules, narrowPrice } from './database.js';
 import { cleanScores, learn, pick, setLiked, stance } from './taste.js';
 import { CATEGORIES, COLORS, GENDERS, KINDS, PRICES, SIZES, TIERS, sourcesFor } from './taxonomy.js';
 import { COUNTRIES, countryOf } from './zones.js';
 
-const LABEL = 'UNPAID AD';
-const LABEL_NOTE = 'Nobody paid us for this';
+const LABEL = { unpaid: 'UNPAID AD', earns: 'AD' };
+const LABEL_NOTE = { unpaid: 'Nobody paid us for this', earns: 'We may earn if you buy' };
+const RULES_AGE = 30 * 60 * 1000; // then the rules and the stored ads are asked for again
 const PRICE_LIFETIME = 10 * 60 * 1000; // Shopify's limit for keeping a price.
 const SLIDE = 4500;
 const LOOKUP_BATCH = 25;
@@ -67,6 +69,45 @@ let round = 0; // bumped when the feed restarts, so a load still in flight is dr
 let slideTimer = 0;
 let toastTimer = 0;
 
+// ---------- Ad database ----------
+
+// The last known rules stay on the device, so they still hold when the database is down.
+let rules = DATABASE.key ? cleanRules(readSaved('rules')) : [];
+let stored = []; // ads from the database for this country, newest first
+let asked = null; // { country, at } of the last request
+
+// The feed never waits for this, and a failure changes nothing for the Shopper. It is asked before the opening
+// question, so the rules are nearly always here before the first ads are.
+function askDatabase() {
+  const { country } = prefs;
+  if (!DATABASE.key || (asked?.country === country && Date.now() - asked.at < RULES_AGE)) return;
+  if (asked?.country !== country) stored = [];
+  asked = { country, at: Date.now() };
+  loadAds(country).then((ads) => {
+    if (country === prefs.country) stored = ads;
+  }).catch(console.warn);
+  loadRules().then((fresh) => {
+    rules = fresh;
+    writeSaved('rules', rules);
+  }).catch(console.warn);
+}
+
+askDatabase();
+
+// What the rules can know about a live ad's category: the kind it was searched for. Shopify sends no category.
+function categoriesOf({ kind = '', near = '' }) {
+  const [id, sub] = (kind || near).split('/');
+  return sub ? [id, CATEGORIES.find((c) => c.id === id).name, sub] : [];
+}
+
+const priceFor = (source) => narrowPrice(rules, filters().price, categoriesOf(source), prefs.country);
+
+// True when every answer to this search would be hidden, so it is not worth asking.
+function pointless(source) {
+  const { min = 0, max = Infinity } = priceFor(source) ?? {};
+  return min > max || hides(rules, { categories: categoriesOf(source) }, prefs.country);
+}
+
 // ---------- Feed ----------
 
 function filters() {
@@ -94,6 +135,7 @@ const mixed = () => !mode && !prefs.cat;
 
 function restart() {
   round++;
+  askDatabase();
   loading = false;
   active = null;
   viewing = null;
@@ -106,7 +148,7 @@ function restart() {
     video.load();
     ad.remove();
   }
-  queue = mode?.like ? [{ like: mode.like }] : (mode?.search ? [{ query: mode.search }] : sourcesFor(prefs.cat, prefs.sub)).flatMap(videoFirst);
+  queue = mode?.like ? [{ like: mode.like, near: mode.near }] : (mode?.search ? [{ query: mode.search }] : sourcesFor(prefs.cat, prefs.sub)).flatMap(videoFirst);
   cursors = new Map();
   seen = new Set();
   feed.scrollTop = 0;
@@ -125,7 +167,7 @@ const cursorKey = (source) => (source.video ? 'video:' : '') + source.query;
 
 // Lines up the next searches for the mixed feed: kinds picked by taste, one search each.
 function refill() {
-  const open = [...KINDS].filter(([, { queries }]) => queries.some((query) => cursors.get(query) !== null));
+  const open = [...KINDS].filter(([kind, { queries }]) => !pointless({ kind }) && queries.some((query) => cursors.get(query) !== null));
   const lined = new Set(); // a favourite kind can be picked twice: give it a different search each time
   // Favourites lead each stretch, so the feed opens on something the Shopper likes and new things follow.
   const scores = leaning();
@@ -148,13 +190,17 @@ function refill() {
 async function loadMore() {
   if (loading) return;
   if (!queue.length && mixed()) refill();
-  if (!queue.length) return;
+  if (!queue.length) {
+    if (mixed() && !$('.ad', feed)) showStatus('Nothing to show here right now.'); // the filter rules hide every kind
+    return;
+  }
   const mine = round;
   loading = true;
   showStatus('Loading ads', { busy: true });
   let added = 0;
   let failed = 0;
   try {
+    queue = queue.filter((source) => !pointless(source)); // the rules can be newer than the queue
     // A page can be all duplicates or unshowable, so keep going until a few ads land.
     // Capped per load: with narrow filters most pages are empty, and the catalog's rate limit is not published.
     const wanted = mixed() ? 2 * MIX_PAGE : 3; // the mixed feed draws on a few searches at once, for variety
@@ -163,7 +209,7 @@ async function loadMore() {
       let page;
       let next;
       try {
-        ({ cards: page, next } = await search(filters(), source, source.cursor));
+        ({ cards: page, next } = await search({ ...filters(), price: priceFor(source) }, source, source.cursor));
       } catch (error) {
         // One search failing does not sink the load: it goes to the back for one more try, and the next one runs.
         if (mine !== round) return;
@@ -183,11 +229,19 @@ async function loadMore() {
       for (const card of page) {
         const count = perSeller.get(card.seller) ?? 0;
         if (seen.has(card.id) || count >= 2) continue; // two per shop per page keeps the feed varied
+        if (hides(rules, { ...card, categories: categoriesOf(source) }, prefs.country)) continue;
         perSeller.set(card.seller, count + 1);
         seen.add(card.id);
         status.before(render(card, source));
         added++;
       }
+    }
+    // One stored ad per load, in the mixed feed only: the Shopper's filters are Shopify's and say nothing about it.
+    const own = mixed() && !activeFilters() && stored.find((card) => !seen.has(card.id) && card.endsAt > Date.now());
+    if (own) {
+      seen.add(own.id);
+      status.before(render(own, {}));
+      added++;
     }
     const ads = $$('.ad', feed);
     const canClear = activeFilters() > 0 || Boolean(mode);
@@ -219,15 +273,16 @@ function showStatus(text, { busy = false, again = '', canClear = false } = {}) {
 function render(card, source) {
   const ad = template.content.firstElementChild.cloneNode(true);
   const video = $('video', ad);
+  const pay = card.earns ? 'earns' : 'unpaid';
   cards.set(ad, card);
   kinds.set(ad, source.kind);
   ad.dataset.kind = source.kind ?? '';
   ad.dataset.listing = card.listing;
   ad.classList.toggle('photos', !card.video);
-  ad.setAttribute('aria-label', `${LABEL}: ${card.title}`);
-  $('.label', ad).textContent = LABEL;
-  $('.note', ad).textContent = LABEL_NOTE;
-  const why = reason(source); // said once, as it was when the ad was picked
+  ad.setAttribute('aria-label', `${LABEL[pay]}: ${card.title}`);
+  $('.label', ad).textContent = LABEL[pay];
+  $('.note', ad).textContent = LABEL_NOTE[pay];
+  const why = card.stored ? `From ${card.from}` : reason(source); // said once, as it was when the ad was picked
   $('.why', ad).textContent = why;
   $('.title', ad).textContent = card.title;
   $('.price', ad).textContent = card.price;
@@ -256,6 +311,7 @@ function render(card, source) {
     signal(source.kind, 'cart');
     liked = { id: card.id, kind: source.kind };
   };
+  if (card.stored) save.remove(); // the cart asks Shopify for fresh prices, and Shopify does not know this ad
   save.onclick = () => {
     if (cart.has(card.listing)) removeFromCart(card.listing);
     else keep();
@@ -272,10 +328,15 @@ function render(card, source) {
     $('.reason', detailsSheet).textContent = why;
     $('.topic', detailsSheet).textContent = source.query ? `"${source.query}"` : 'products like one you put in your cart or picked';
     $('.who', detailsSheet).textContent = card.seller;
+    $('.origin', detailsSheet).textContent = card.stored ? card.from : "Shopify's catalog";
+    for (const part of $$('.live', detailsSheet)) part.hidden = Boolean(card.stored);
+    $('.stored', detailsSheet).hidden = !card.stored;
+    $('.unpaid', detailsSheet).hidden = Boolean(card.earns);
+    $('.earns', detailsSheet).hidden = !card.earns;
     $('.similar', detailsSheet).onclick = () => {
       signal(source.kind, 'similar');
       detailsSheet.close();
-      mode = { like: card.id, title: card.title };
+      mode = { like: card.id, title: card.title, near: source.kind ?? source.near };
       restart();
     };
     $('.share', detailsSheet).onclick = () => share(card);
@@ -288,6 +349,7 @@ function render(card, source) {
     if (tap) {
       clearTimeout(tap);
       tap = 0;
+      if (card.stored) return;
       if (!cart.has(card.listing)) keep();
       const burst = $('.burst', ad);
       burst.classList.remove('go');
@@ -980,6 +1042,7 @@ addEventListener('keydown', (event) => {
   event.preventDefault();
   feed.scrollBy({ top: step * feed.clientHeight, behavior: reducedMotion ? 'auto' : 'smooth' });
 });
+$('.database', detailsSheet).hidden = !DATABASE.key;
 // Each visit opens with the question, and the feed waits for it, so the very first ads already follow the answer.
 if (visiting) restart();
 else {

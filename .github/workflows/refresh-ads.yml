@@ -1,0 +1,37 @@
+# The daily ad job (ticket #88): brings the ads of every source that is on into
+# the ad database and checks their links again. The code is in supabase/jobs/.
+# Until the owner adds the two secrets it ends quietly and does nothing.
+# Not a PR check: never add it to the required checks.
+name: Refresh ads
+
+on:
+  schedule:
+    # 04:30 UTC every day. Scheduled runs always use `main`.
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: refresh-ads
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    name: refresh ads
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # No packages to install: the job uses only what Node brings.
+      - name: Bring in and check the ads
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node supabase/jobs/refresh_ads.ts

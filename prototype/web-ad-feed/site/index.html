@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src https://catalog.shopify.com https://cloudflareinsights.com; img-src 'self' https://cdn.shopify.com; media-src https://cdn.shopify.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src https://catalog.shopify.com https://mjzqwnttjydlcjwaeqjn.supabase.co https://cloudflareinsights.com; img-src 'self' https://cdn.shopify.com; media-src https://cdn.shopify.com; base-uri 'none'; form-action 'none'">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#000000">
   <meta name="mobile-web-app-capable" content="yes">
@@ -73,15 +73,16 @@
     <p class="by"></p>
     <ul class="features"></ul>
     <div class="actions inline">
-      <button type="button" class="ghost similar">Show similar</button>
+      <button type="button" class="ghost similar live">Show similar</button>
       <button type="button" class="ghost share">Share</button>
     </div>
     <h3>Why this ad?</h3>
     <p class="reason"></p>
-    <p>You opened an app made of ads, and we searched a shop catalog for <span class="topic"></span>. The feed shows more of the kinds of things you pick, put in your cart or open, and fewer of the kinds you swipe past at once. About one pick in four is random, so you still see new things. That is the whole algorithm.</p>
+    <p class="live">You opened an app made of ads, and we searched a shop catalog for <span class="topic"></span>. The feed shows more of the kinds of things you pick, put in your cart or open, and fewer of the kinds you swipe past at once. About one pick in four is random, so you still see new things. That is the whole algorithm.</p>
+    <p class="stored" hidden>You opened an app made of ads. This one comes from a source we said yes to, and a computer checked that its link leads to a store of that source.</p>
     <button type="button" class="ghost profile">See your ad profile</button>
-    <p><span class="who"></span> did not pay for this, and Adfeed earns nothing if you buy. Adfeed is not affiliated with the seller or the brand. Products come from Shopify's catalog, and you buy on the seller's own site. Check the price and delivery there.</p>
-    <p>Your cart, filters and what the feed has learned are saved only on this device, with no account. To load ads, your country, filters and the products in your cart are sent to Shopify. Photos and videos load from Shopify and its sellers, so they see your visit. Cloudflare, which hosts Adfeed, counts visits without cookies or anything that identifies you.</p>
+    <p><span class="unpaid"><span class="who"></span> did not pay for this, and Adfeed earns nothing if you buy.</span><span class="earns" hidden>Adfeed may earn money if you buy.</span> Adfeed is not affiliated with the seller or the brand. This ad comes from <span class="origin"></span>, and you buy on the seller's own site. Check the price and delivery there.</p>
+    <p>Your cart, filters and what the feed has learned are saved only on this device, with no account. To load ads, your country, filters and the products in your cart are sent to Shopify. Photos and videos load from Shopify and its sellers, so they see your visit. <span class="database">Adfeed's own list of ads loads from our database at Supabase, which gets your country and sees your visit; we keep nothing about you there.</span> Cloudflare, which hosts Adfeed, counts visits without cookies or anything that identifies you.</p>
     <a class="ghost feedback" href="https://wa.me/9613988148?text=Adfeed%20feedback%3A%20" target="_blank" rel="noopener">Send feedback on WhatsApp</a>
   </dialog>
 

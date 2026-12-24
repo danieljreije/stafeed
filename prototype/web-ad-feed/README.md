@@ -2,7 +2,7 @@
 
 Live at **https://adfeed.pages.dev** (Cloudflare Pages project `adfeed`).
 
-An "app made of ads": a plain web page, today with live Shopify catalog products. It began as an experiment and is the main product of this repo since 2026-12-24 (ADR-0004). The plan is issue #76. The Flutter phone app is paused.
+An "app made of ads": a plain web page with live Shopify catalog products, and room for stored ads from other sources (see "The ad database"). It began as an experiment and is the main product of this repo since 2026-12-24 (ADR-0004). The plan is issue #76. The Flutter phone app is paused.
 
 Two rules for every ad: it links to a real store where people can buy, and nobody checks ads one by one.
 
@@ -47,8 +47,94 @@ No build step: Cloudflare serves the `site/` folder as it is.
 
 On an Android phone over USB: `adb reverse tcp:8731 tcp:8731`, then open http://localhost:8731 on the phone.
 
-Self-check: `node prototype/web-ad-feed/catalog.test.mjs`
+Self-check: `node prototype/web-ad-feed/catalog.test.mjs` and `node prototype/web-ad-feed/database.test.mjs`
 Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (about 220 requests)
+
+## The ad database (#88)
+
+Ads from sources you said yes to are stored in Supabase. A computer checks them every day. The page shows only the ads that passed. Shopify's ads are never stored: they stay live, and only your filter rules touch them.
+
+No source is approved yet, so the list of sources is empty and no stored ad is shown.
+
+### Set it up (once, in this order)
+
+1. **Add the new tables.** On supabase.com open the project `adfeed`, then **SQL Editor**. Copy everything from `supabase/migrations/20261224000000_ad_database.sql`, paste it and press **Run**. Run it only once.
+   - Supabase may later warn that the views `ads` and `ad_status` are "security definer". That is on purpose: `ads` is the only door for the page.
+2. **Give the daily job its key.** In Supabase open **Project Settings**, then **API Keys**, and copy a **secret** key. On GitHub open this repo, then **Settings**, **Secrets and variables**, **Actions**, and add two secrets:
+   - `SUPABASE_URL` is `https://mjzqwnttjydlcjwaeqjn.supabase.co`
+   - `SUPABASE_SECRET_KEY` is the secret key. Never put it anywhere else.
+3. **Try the job.** On GitHub open **Actions**, **Refresh ads**, **Run workflow**. It should say "No source is on. Nothing to bring in."
+4. **Put the page live**, as in "How a change goes live" above.
+
+Until step 1 is done, the database refuses the page. The page then works as it did before.
+
+### Turn a source off
+
+1. In Supabase open **Table Editor**, then the table `sources`.
+2. Change `is_on` to `false` and save.
+
+All its ads are hidden at once. A page that is already open keeps the ads it has until it is loaded again. To delete its ads too, delete the row.
+
+### Hide ads with a rule
+
+1. In **Table Editor** open the table `hide_rules` and press **Insert row**.
+2. Fill in only what you need. Leave the rest empty (NULL).
+3. Save. The rule works on the next visit.
+
+| Column | What it hides | Example |
+|---|---|---|
+| `shop` | a shop, by its name or its address | `Lamp House` or `lamps.com` |
+| `word` | ads with this whole word in the title. `gun` does not hide `guns`: add both | `gun` |
+| `category` | a category or a kind, as Adfeed names it | `Fashion` or `Shoes` |
+| `price_over` or `price_under`, with `currency` | ads above or below a price | `500` and `USD` |
+| `country` | ads for people in this country only (2 letters) | `LB` |
+| `note` | nothing. It is for you, and the page cannot read it | |
+
+If you fill in more than one column, an ad must match **all** of them. `word` = `wine` with `country` = `SA` hides wine only for people in Saudi Arabia. **A rule with only a country hides every ad there.**
+
+To stop a rule, set its `is_on` to `false`.
+
+Anyone can read the rules that are on, because the page needs them. Your notes stay private.
+
+What a rule cannot do on live Shopify ads:
+
+- **Category:** Shopify does not say what category a product is in. The rule uses the kind Adfeed searched for. When a person types a search, category rules do not work.
+- **Price:** prices are compared only in the same currency. A rule in `USD` is the best choice: when it has no `shop` and no `word`, Shopify applies it to every currency.
+
+### See why an ad is hidden
+
+In **Table Editor** open `ad_status`. Each row is one stored ad. `why_hidden` says why it is hidden. If it is empty, the ad is shown.
+
+| It says | It means |
+|---|---|
+| source is off | you turned the source off |
+| filter rule 3 | your rule with `id` 3 hides it |
+| link leads to x.com, not to a store of this source | add `x.com` to `store_hosts` in `sources` if it is a right store |
+| link problem | the link is broken, too slow or not safe |
+| not seen for 3 days | the source stopped sending it, or the daily job stopped |
+| offer has ended, out of stock, no picture or video, banned kind of product | what it says |
+
+One more check happens in the page: it leaves out pictures and videos from a place it does not know.
+
+In `sources`, `last_run_at` says when the job last ran, and `last_problem` says what went wrong.
+
+### When the database is down
+
+- The live shop ads work as always, without a wait. Stored ads are missing. The visitor sees no message.
+- **Filter rules:** the page keeps the last rules on the visitor's device, so they still work. Someone who never got them sees live ads without the rules until the database answers.
+- If the database is slow, the first few ads of a first visit can come before the rules.
+- Supabase pauses a free project after a week without use. The daily job should prevent that. If it happens, open the project and press **Restore**.
+- GitHub stops daily jobs in a repo with no activity for 60 days. The ads then hide by themselves after 3 days.
+- Ads that no source sent for 30 days are deleted by the job.
+
+### Add a source (for developers)
+
+1. Write one adapter in `supabase/jobs/ad_import.ts` that returns its ads, and add it to `adapters`. Give banned products a banned category, so they stay hidden.
+2. Add a row to `sources` with the same `id` and its `store_hosts`, such as `{epicgames.com,itch.io}`. Subdomains count. A network that sells for many shops needs all their addresses.
+3. Add the host of its pictures to `MEDIA_HOSTS` in `site/catalog.js`, to `site/_headers` and to the meta tag in `site/index.html`. A test fails when these differ.
+4. The owner sets `is_on` to `true`.
+
+How it works: the tables hold only facts. The view `ad_status` works out why an ad is hidden each time it is read, and the view `ads` gives the page the ones that passed. The address and public key are in `site/database.js`; an empty key switches the database off. The rule matching exists twice, in SQL and in `site/database.js`, and `shared/ads/hide_rule_cases.json` tests both.
 
 ## What it does (2026-12-01)
 
@@ -79,8 +165,8 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 - **Lean back.** When an ad has played through (at least 6 seconds, at most 20), the feed moves to the next one. It can be turned off under Playback. Controls fade after a few seconds of watching and return on any touch. While it plays, the page asks the browser to keep the screen on; pausing by hand lets it sleep again.
 - **Minimal screen.** Three controls on top (browse, place, cart) and three on each ad (cart, sound, more). Categories, filters, similar and share live in sheets.
 - **Cart.** Saved listings, kept on the device. Opening it asks Shopify for fresh price and stock. It is a list of links, not a checkout.
-- Label: UNPAID AD, in Adfeed only. ADR-0002's NOT AN AD rule holds for the phone app. Tone: `docs/TONE_OF_VOICE.md`.
-- Out: accounts, a backend, money or affiliate links. See `docs/research/paid-ads-for-the-web-feed.md` for what paid ads would take.
+- Label: UNPAID AD, in Adfeed only. A stored ad that earns money says AD and "We may earn if you buy". ADR-0002's NOT AN AD rule holds for the phone app. Tone: `docs/TONE_OF_VOICE.md`.
+- Out: accounts, money or affiliate links. See `docs/research/paid-ads-for-the-web-feed.md` for what paid ads would take.
 
 ## Findings
 
@@ -103,15 +189,17 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 
 ## Security (reviewed 2026-12-12)
 
-Everything from the catalog is written by thousands of sellers and treated as untrusted.
+Everything from the catalog is written by thousands of sellers and treated as untrusted. Ads from the database get the same checks.
 
 - **No HTML injection.** Catalog and saved text only reach the page as text (`textContent`); there is no `innerHTML`, `eval` or URL-driven code.
 - **Links:** https only, with no user name or password hidden in them. They open the seller's site in a new tab with `rel=noopener`.
-- **Media:** photos and videos load only from `cdn.shopify.com`, in the code and in the Content-Security-Policy, so a seller cannot point the page at a tracker.
+- **Media:** photos and videos load only from the hosts in `MEDIA_HOSTS` (today `cdn.shopify.com`), in the code and in the Content-Security-Policy, so a seller cannot point the page at a tracker.
 - **Bad data is contained:** a malformed product is skipped on its own. Pages, text and the cart are capped in size.
 - **Saved data** (preferences, cart, taste) is checked field by field when read, so a tampered value cannot run code or reach another host.
-- **Headers** (`site/_headers`): a Content-Security-Policy that allows scripts only from the site, network calls only to `catalog.shopify.com`, plus Cloudflare Web Analytics (`static.cloudflareinsights.com` script, `cloudflareinsights.com` beacon; cookieless visit counts), no framing; plus `nosniff`, `X-Frame-Options: DENY`, a referrer policy and a permissions policy.
+- **Headers** (`site/_headers`): a Content-Security-Policy that allows scripts only from the site, network calls only to `catalog.shopify.com` and the ad database, plus Cloudflare Web Analytics (`static.cloudflareinsights.com` script, `cloudflareinsights.com` beacon; cookieless visit counts), no framing; plus `nosniff`, `X-Frame-Options: DENY`, a referrer policy and a permissions policy.
 - **What Shopify receives:** the searches, country and filters, the ids in the cart when it is opened, and the visitor's IP address. The Details sheet says so.
+- **The ad database:** the page has the public key, which can read the ads that passed and the rules that are on, and can change nothing. Tests check this as the real database roles. The secret key is only in GitHub's secrets.
+- **What Supabase receives:** the visitor's country and IP address. We store nothing about visitors. Supabase keeps its own short request logs.
 
 ## Tested
 
@@ -125,6 +213,7 @@ Everything from the catalog is written by thousands of sellers and treated as un
 - The current version on the Samsung: it loaded 12 local ads with one playing, read through Chrome's debugging port. Its look, the smooth auto-scroll and the keep-screen-on request were not seen, because the phone was locked.
 - The personal feed (2026-12-19), in the desktop app's browser pane at 375x812 and 320x568, served by `serve.py`: no catalog request before the start sheet closes, picks saved, first ads from the picked kinds, the line on the ad in every mode except the cart slot, the profile sheet (like, forget, skipped kinds, wipe, keyboard focus kept), picks holding at 9 after a signal, opening Details not counting as a like, tampered saved scores dropped, skipping the start with Escape, no sideways overflow, no CSP errors. Not seen on a real phone.
 - The per-visit question (2026-12-24), same pane and server: picks saved by the first version dropped and their scores removed, the question shown with nothing pressed and no catalog request, picks kept out of the saved scores (also after a signal), a reload inside the visit not asking again, the time noted when the page is left, 31 minutes away asking again (after a reload, and in a page that stayed open, with hiding simulated), a short break not asking, skipping with Escape giving the general feed, a saved category cleared once something is picked, the profile sheet (picks listed apart, pick, forget), the sheet fitting 320x568, no console errors. Not seen on a real phone.
+- The ad database (2026-12-24), in the desktop app's browser pane with a copy of the page and a fake database on the same PC, live Shopify ads: database off (no request), answering, refusing with 401, and not answering for 5 seconds. Hostile text shown as plain text, bad rows left out, a hidden category gone, no wait in any case. The real database, its limits and a real phone were not tested.
 - Not tested: a real iPhone, Firefox, Add to Home Screen, the native share menu, reduced motion, the 10-minute price expiry, screen readers, slow networks.
 
 ## Still open
