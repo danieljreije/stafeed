@@ -89,7 +89,7 @@ describe.each([false, true])('access (new tables open by default: %s)', (openDef
     const { fields } = await as(db, 'anon', () => db.query('select * from ads'));
     expect(fields.map((f) => f.name)).toEqual([
       'id', 'source_name', 'title', 'shop', 'category', 'link', 'price_minor', 'currency', 'monetisation', 'ships_to',
-      'media', 'ends_at', 'added_at', 'channel', 'credit_url',
+      'media', 'ends_at', 'added_at', 'channel', 'credit_url', 'from_shop', 'turn',
     ]);
   });
 
@@ -115,7 +115,7 @@ describe.each([false, true])('access (new tables open by default: %s)', (openDef
     for (const sql of ['delete from ads', "update ads set title = 'x'"]) {
       await expect(as(db, 'anon', () => db.query(sql)), sql).rejects.toThrow();
     }
-    for (const sql of ['select start_ad_run()', "select save_ads('lamps', '[]')", "select finish_ad_run('lamps', null)"]) {
+    for (const sql of ['select start_ad_run()', "select save_ads('lamps', '[]')", "select finish_ad_run('lamps', null)", "select shop_feed('lamps')"]) {
       await expect(as(db, 'anon', () => db.query(sql)), sql).rejects.toThrow(/permission denied for function/);
     }
   });
@@ -124,6 +124,9 @@ describe.each([false, true])('access (new tables open by default: %s)', (openDef
     for (const sql of [
       'update sources set is_on = true',
       "update sources set store_hosts = '{evil.example}'",
+      "update sources set feed_url = 'https://evil.example/', ships_to = '{*}'",
+      "update sources set channel = 'x'",
+      "insert into sources (id, name, is_on, store_hosts) values ('evil', 'Evil', true, '{evil.example}')",
       'update categories set prohibited = false',
       "insert into hide_rules (word) values ('x')",
       'delete from sources',

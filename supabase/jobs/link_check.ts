@@ -7,12 +7,15 @@
 // never leaves https, and gives up after a few redirects or seconds.
 
 import { lookup } from 'node:dns';
+import type { IncomingMessage } from 'node:http';
 import { request } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 
 const MAX_REDIRECTS = 8;
 const MAX_LENGTH = 2000;
 const TIMEOUT = 15_000; // for the whole chain
+const DOWNLOAD_TIMEOUT = 60_000;
+const MAX_DOWNLOAD = 20_000_000; // bytes
 
 /** `problem` is null when the link ended somewhere; `finalHost` says where. */
 export interface LinkResult {
@@ -31,22 +34,46 @@ export type Hop = (url: URL, signal: AbortSignal) => Promise<Answer>;
 export async function followLink(link: string, hop: Hop = httpsHop): Promise<LinkResult> {
   const signal = AbortSignal.timeout(TIMEOUT);
   try {
-    let url = new URL(link);
-    for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
-      const problem = refusal(url);
-      if (problem) return { finalHost: null, problem };
-      const { status, location } = await hop(url, signal);
-      if (status >= 300 && status < 400 && location) {
-        url = new URL(location, url);
-        continue;
-      }
-      // A store may refuse a script (Epic answers 403), so only a clear "this page is gone" counts.
-      if (status === 404 || status === 410) return { finalHost: null, problem: `page gone (${status})` };
-      return { finalHost: url.hostname, problem: null };
-    }
-    return { finalHost: null, problem: 'too many redirects' };
+    const { url, answer: { status } } = await walk(link, hop, signal);
+    // A store may refuse a script (Epic answers 403), so only a clear "this page is gone" counts.
+    if (status === 404 || status === 410) return { finalHost: null, problem: `page gone (${status})` };
+    return { finalHost: url.hostname, problem: null };
   } catch (error) {
     return { finalHost: null, problem: signal.aborted ? 'too slow' : reasonOf(error) };
+  }
+}
+
+/** Goes from redirect to redirect, and checks each address before it is asked. */
+async function walk<A extends Answer>(link: string, hop: (url: URL, signal: AbortSignal) => Promise<A>, signal: AbortSignal) {
+  let url = new URL(link);
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+    const problem = refusal(url);
+    if (problem) throw new Error(problem);
+    const answer = await hop(url, signal);
+    if (!(answer.status >= 300 && answer.status < 400 && answer.location)) return { url, answer };
+    url = new URL(answer.location, url);
+  }
+  throw new Error('too many redirects');
+}
+
+export interface Download extends Answer {
+  readonly body: Uint8Array;
+  /** The Content-Type header. */
+  readonly type: string;
+}
+
+/** A shop's product list (#83). The address comes from a stranger, so it gets the same care as a link. */
+export async function download(
+  link: string,
+  hop: (url: URL, signal: AbortSignal) => Promise<Download> = httpsDownload,
+): Promise<Download> {
+  const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT);
+  try {
+    const { answer } = await walk(link, hop, signal);
+    if (answer.status !== 200) throw new Error(`the list answered ${answer.status}`);
+    return answer;
+  } catch (error) {
+    throw signal.aborted ? new Error('the list took too long') : error;
   }
 }
 
@@ -98,16 +125,46 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
   });
 };
 
-export const httpsHop: Hop = (url, signal) =>
-  new Promise((resolve, reject) => {
+function ask<T>(url: URL, signal: AbortSignal, take: (response: IncomingMessage) => T | Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
     request(
       url,
-      { lookup: publicLookup, signal, headers: { 'User-Agent': 'adfeed-link-check', Accept: 'text/html,*/*' } },
-      (response) => {
-        resolve({ status: response.statusCode ?? 0, location: response.headers.location ?? null });
-        response.destroy(); // only the address matters, not the page
-      },
+      { lookup: publicLookup, signal, headers: { 'User-Agent': 'adfeed-link-check', Accept: 'text/html,*/*', 'Accept-Encoding': 'identity' } },
+      (response) => void Promise.resolve(take(response)).then(resolve, reject),
     )
       .on('error', reject)
       .end();
   });
+}
+
+const answerOf = (response: IncomingMessage): Answer => ({ status: response.statusCode ?? 0, location: response.headers.location ?? null });
+
+export const httpsHop: Hop = (url, signal) =>
+  ask(url, signal, (response) => {
+    response.destroy(); // only the address matters, not the page
+    return answerOf(response);
+  });
+
+const httpsDownload = (url: URL, signal: AbortSignal) => ask(url, signal, readDownload);
+
+/** Reads a whole answer, or fails: never half of one, and never more than `max` bytes. */
+export async function readDownload(response: IncomingMessage, max = MAX_DOWNLOAD): Promise<Download> {
+  const head = { ...answerOf(response), type: response.headers['content-type'] ?? '' };
+  if (head.status !== 200) {
+    response.destroy();
+    return { ...head, body: new Uint8Array() };
+  }
+  if ((response.headers['content-encoding'] ?? 'identity') !== 'identity') {
+    response.destroy();
+    throw new Error('the list is compressed');
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  // Leaving this loop closes the connection. A connection that breaks before the end throws here.
+  for await (const chunk of response as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > max) throw new Error(`the list is larger than ${max / 1_000_000} MB`);
+    chunks.push(chunk);
+  }
+  return { ...head, body: Buffer.concat(chunks) };
+}

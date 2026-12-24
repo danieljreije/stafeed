@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" class="page">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#000000">
+  <title>Put your ad here · Adfeed</title>
+  <link rel="icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/put-your-ad-here.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Put your ad here</h1>
+    <p>Adfeed is a free feed made of ads. If you have a shop, or you make a game or an app, we can show your ads too. It costs nothing, and we pay nothing.</p>
+
+    <h2>How it works</h2>
+    <ol>
+      <li>You answer a few questions. Your mail app opens with a ready message to us, and you send it.</li>
+      <li>We look at your shop once. We ask you to prove that it is yours: with a small code on your site, or a mail from your shop's own address.</li>
+      <li>If we say yes, your ads come in by themselves every day. They show in New makers and in For You, with a note that nobody paid us and that you sent them.</li>
+    </ol>
+    <p>Each ad must link to its own page in your store. We take the first 100 products of a shop at most. We check by computer, so an ad can stay hidden, for example when its link does not work.</p>
+    <p>To stop, write to us. We can take down one ad or all of them.</p>
+
+    <h2 id="refused">What we do not take</h2>
+    <ul>
+      <li>things for adults only</li>
+      <li>weapons and other dangerous goods</li>
+      <li>tobacco and drugs</li>
+      <li>gambling</li>
+      <li>alcohol</li>
+      <li>medicine</li>
+      <li>finance, such as loans, insurance and investments</li>
+      <li>crypto</li>
+      <li>fake copies of a brand</li>
+      <li>ads that do not lead to a real store</li>
+    </ul>
+
+    <form id="offer" novalidate>
+      <div class="script" hidden>
+        <h2>Your shop</h2>
+        <label class="field">Name of your shop<input name="shop" autocomplete="organization" maxlength="200" required></label>
+        <label class="field">Its web address<input name="address" type="url" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="https://" required></label>
+        <label class="field">Its country<select name="country" autocomplete="country" required><option value="">Choose a country</option></select></label>
+        <label class="field">Your email<input name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" required></label>
+
+        <h2>Your ads</h2>
+        <fieldset data-field="way">
+          <legend>How do we get your ads?</legend>
+          <label class="tick"><input type="radio" name="way" value="list" required><span>My shop has a product list. Many shops already have a link to one, for Google or Meta.</span></label>
+          <label class="tick"><input type="radio" name="way" value="maker" required><span>I have one game, app or product.</span></label>
+        </fieldset>
+        <label class="field" hidden><span></span><input name="link" type="url" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://" required></label>
+        <p class="hint" id="link-hint" hidden></p>
+      </div>
+
+      <h2 id="points-title">Six points</h2>
+      <p>We need a yes to each point. For point 5, yes and no are both fine.</p>
+      <ol id="points">
+        <li>These ads are mine, or the owner told me I may send them.</li>
+        <li>The people, music, pictures and brands in them are cleared for this use.</li>
+        <li>They are true and legal, and each link goes to the real seller.</li>
+        <li>Adfeed may show, resize and shorten them for free until I ask to take them down.</li>
+        <li data-ask>AI made or changed some of them.</li>
+        <li>Adfeed may refuse or remove any ad.</li>
+      </ol>
+
+      <div class="script" hidden>
+        <p>This page sends nothing and saves nothing. Only the mail you send reaches us. <a href="/rules.html#mail" target="_blank" rel="noopener">What we do with it</a>.</p>
+        <p class="error" id="problems" role="alert"></p>
+        <button class="solid">Open the ready mail</button>
+      </div>
+    </form>
+
+    <section id="done" hidden>
+      <h2 tabindex="-1">Now send the mail</h2>
+      <p>Your mail app should be open with a ready message. <span id="attach">Add a picture or a short video to it. </span>Then send it. We get nothing before you do that.</p>
+      <a class="solid" id="again">Open the mail again</a>
+      <p>Nothing opened? Copy this text and send it from any mail to the address below.</p>
+      <label class="field">Your message<textarea id="message" rows="12" readonly></textarea></label>
+      <button type="button" class="ghost" id="copy">Copy the text</button>
+      <p class="hint" id="copied" role="status"></p>
+    </section>
+
+    <h2 id="yourself">Write to us yourself</h2>
+    <!-- email_off: when the site has its own domain, Cloudflare would hide the address from people without scripts. -->
+    <p>No mail app here, or a problem with this page? Write to <!--email_off--><a href="mailto:daniel.jreije@gmail.com?subject=My%20ads%20for%20Adfeed">daniel.jreije@gmail.com</a><!--/email_off--> from any mail. Tell us:</p>
+    <ul>
+      <li>the name of your shop, its web address and its country</li>
+      <li>your email, if it is not the one you write from</li>
+      <li>the link of your product list. Or, for one game, app or product: the link of its store page, with a picture or a short video</li>
+      <li>your yes to each of the six points: copy them into the mail and write yes next to each one. For point 5, write yes or no.</li>
+    </ul>
+    <p><a href="/rules.html">Rules, privacy and contact</a></p>
+    <a class="solid" href="/">Go to Adfeed</a>
+  </main>
+</body>
+</html>

@@ -9,7 +9,8 @@ const MAX_PAGE = 50; // the catalog's own page limit; anything past it is ignore
 const MAX_TEXT = 200; // seller-written titles and names longer than this are cut
 const MAX_CART = 500;
 // Where photos and videos may load from. A new source adds its host here, in _headers and in index.html.
-export const MEDIA_HOSTS = ['cdn.shopify.com', 'www.gamerpower.com'];
+// The last one is our own storage, for makers who have no site of their own to hold a picture.
+export const MEDIA_HOSTS = ['cdn.shopify.com', 'www.gamerpower.com', 'mjzqwnttjydlcjwaeqjn.supabase.co'];
 
 async function call(name, catalog) {
   const send = () => fetch(ENDPOINT, {
@@ -203,7 +204,7 @@ export function isMedia(url) {
 const NO_DECIMALS = 'BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF'.split(' ');
 const THREE_DECIMALS = 'BHD IQD JOD KWD LYD OMR TND'.split(' ');
 
-const digitsOf = (currency) => (NO_DECIMALS.includes(currency) ? 0 : THREE_DECIMALS.includes(currency) ? 3 : 2);
+export const digitsOf = (currency) => (NO_DECIMALS.includes(currency) ? 0 : THREE_DECIMALS.includes(currency) ? 3 : 2);
 
 // 1999 cents as 19.99. NaN when there is no usable price.
 export function majorUnits(price) {

@@ -1,11 +1,11 @@
 // Run: node prototype/web-ad-feed/database.test.mjs
 // The page's side of the ad database (#88): off, down, hostile rows, and the filter rules on live ads.
-// Also the rules page and "Report this ad" (#78), which hold for ads from the database and from Shopify.
+// Also the rules page and "Report this ad" (#78), which hold for ads from the database and from Shopify, and "Put your ad here" (#83).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { MEDIA_HOSTS, toCard } from './site/catalog.js';
 import { DATABASE, FOR_YOU, SHOPS, channelsOf, cleanRules, hides, loadAds, loadRules, narrowPrice, storedIn, toStoredCard } from './site/database.js';
-import { CONTACT, reportLink } from './site/report.js';
+import { CONTACT, SUBJECT, missing, offerLines, offerLink, reportLink } from './site/report.js';
 import { ALL_KINDS } from './site/taxonomy.js';
 
 const here = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -23,6 +23,7 @@ const row = (extra = {}) => ({
   monetisation: 'none',
   media: [{ kind: 'image', url: 'https://cdn.shopify.com/a.jpg', poster_url: null }],
   ends_at: null,
+  from_shop: false,
   ...extra,
 });
 
@@ -65,6 +66,8 @@ assert.deepEqual((await loadAds('LB', database)).map((card) => card.id), ['lamps
 await loadAds('', database);
 assert.equal(requests[0].url.searchParams.get('ships_to'), 'cs.{LB}');
 assert.equal(requests[1].url.searchParams.has('ships_to'), false);
+assert.equal(requests[0].url.searchParams.get('order'), 'turn.asc,added_at.desc', 'one big shop cannot fill the page');
+assert.ok(requests[0].url.searchParams.get('select').split(',').includes('from_shop'));
 assert.equal(requests[0].options.headers.apikey, 'k');
 assert.ok(requests[0].options.signal instanceof AbortSignal, 'a slow answer is dropped');
 
@@ -100,6 +103,15 @@ assert.equal(card.free, false);
 assert.equal(card.credit, null);
 assert.equal(card.kind, 'hg/Lighting', 'a stored lamp teaches the same as a lamp from Shopify');
 assert.equal(toStoredCard(row({ category: 'Boats' })).kind, undefined, 'an unknown category still shows');
+
+// Ads shops and makers send us (#83): the card can say so, and their kind is one taste can learn.
+const sent = toStoredCard(row({ channel: 'New makers', category: 'New makers', from_shop: true }));
+assert.equal(sent.sent, true);
+assert.equal(sent.earns, false);
+assert.ok(ALL_KINDS.includes(sent.kind));
+for (const other of [false, null, undefined, 'x']) assert.equal(toStoredCard(row({ from_shop: other })).sent, false, 'only said when the database says it');
+assert.ok(toStoredCard(row({ media: [{ kind: 'image', url: `${DATABASE.url}/storage/v1/object/public/makers/boats/1.jpg` }] })), 'our own storage may hold a picture');
+assert.equal(toStoredCard(row({ media: [{ kind: 'image', url: 'https://other.supabase.co/storage/v1/object/public/a.jpg' }] })), null, 'not that of others');
 
 // Channels: a name appears with its first ad and goes with its last, and a new one needs no code.
 const now = Date.parse('2027-01-01T00:00:00Z');
@@ -176,9 +188,83 @@ for (const [, host] of policies.join(' ').matchAll(/https:\/\/([^\s;]+)/g)) {
   const name = names[host.split('.').at(-2)];
   assert.ok(name && privacy.includes(`<strong>${name}</strong>`), `the privacy part of rules.html must say what ${host} receives`);
 }
-for (const [, id] of [here('./site/index.html'), rulesPage].join(' ').matchAll(/href="(?:rules\.html)?#([a-z]+)"/g)) {
+const offerPage = here('./site/put-your-ad-here.html');
+for (const [, id] of [here('./site/index.html'), rulesPage, offerPage].join(' ').matchAll(/href="(?:\/?rules\.html)?#([a-z]+)"/g)) {
   assert.ok(rulesPage.includes(`id="${id}"`), `rules.html has a part ${id}`);
 }
+
+// "Put your ad here" (#83): our address without scripts, and the same things refused as on the rules page and in the database.
+assert.deepEqual([...new Set(offerPage.match(/[\w.+-]+@[\w.-]+\w/g))], [CONTACT], 'the same address as in report.js');
+assert.ok(offerPage.includes(`mailto:${CONTACT}?subject=${encodeURIComponent(SUBJECT)}"`));
+assert.ok(!/<script(?! type="module" src="\/put-your-ad-here\.js"><\/script>)|<style| style=|\son\w+=|<form[^>]* action=/i.test(offerPage), 'nothing the security policy blocks');
+for (const policy of policies) assert.ok(policy.includes("form-action 'none'"), 'the form is never sent anywhere');
+const listAfter = (page, start) => [...page.split(start)[1].split('</ul>')[0].matchAll(/<li>([^<]+)<\/li>/g)].map((m) => m[1]).sort();
+assert.deepEqual(listAfter(offerPage, 'id="refused"'), [...listAfter(rulesPage, 'id="rules"'), ...listAfter(rulesPage, 'id="refused"')].sort(), 'both pages refuse the same');
+const banned = here('../../supabase/functions/_shared/prohibited.ts').match(/^ {2}'[a-z-]+'/gm).map((line) => line.trim().replaceAll("'", ''));
+const refusedWords = listAfter(offerPage, 'id="refused"').join(', ');
+const inWords = { adult: 'adults only', counterfeits: 'fake copies', 'dangerous-goods': 'dangerous goods' };
+assert.ok(banned.length >= 11);
+for (const id of banned) assert.ok(refusedWords.includes(inWords[id] ?? id), `the page says that ${id} is refused`);
+
+const points = [...offerPage.split('id="points"')[1].split('</ol>')[0].matchAll(/<li( data-ask)?>([^<]+)<\/li>/g)].map(([, ask, text]) => ({ text, ask: Boolean(ask), choice: 'yes' }));
+assert.equal(points.length, 6);
+assert.deepEqual(points.map((point) => point.ask), [false, false, false, false, true, false], 'only the one about AI may be a no');
+const offer = (extra = {}) => ({ shop: 'Lamp House', address: 'lamps.example', country: 'Lebanon (LB)', email: 'hello@lamps.example', way: 'list', link: 'https://lamps.example/list.xml?a=1&b=2', points, ...extra });
+const offerLetter = (answers) => {
+  const url = offerLink(answers);
+  assert.ok(url.startsWith(`mailto:${CONTACT}?subject=`) && url.length < 2000, `${url.length} characters`);
+  assert.match(url, /^[\w:@.?=&%*-]+$/);
+  assert.ok(url.split('&').length === 2 && !url.includes('+'));
+  return decodeURIComponent(url.split('&body=')[1]).split('\r\n');
+};
+assert.deepEqual(missing(offer()), []);
+assert.deepEqual(offerLetter(offer()), ['Please show my ads on Adfeed for free.', '', ...points.map(({ text }) => `YES: ${text}`), '',
+  'Shop: Lamp House', 'Address: https://lamps.example', 'Country: Lebanon (LB)', 'Email: hello@lamps.example', 'Product list: https://lamps.example/list.xml?a=1&b=2']);
+const noAi = points.map((point) => (point.ask ? { ...point, choice: 'no' } : point));
+assert.deepEqual(missing(offer({ points: noAi })), []);
+assert.ok(offerLetter(offer({ points: noAi })).includes('NO: AI made or changed some of them.'));
+assert.equal(offerLetter(offer({ way: 'maker' })).at(-1), 'A picture or a short video is with this mail.');
+
+// What is missing is said for each field, and a no or nothing is never a yes.
+assert.deepEqual(missing({}).map(([field]) => field), ['shop', 'address', 'country', 'email', 'way']);
+assert.deepEqual(missing(offer({ points: points.map((point) => ({ ...point, choice: undefined })) })).map(([field]) => field), points.map((_, i) => `point${i + 1}`));
+assert.deepEqual(missing(offer({ points: points.map((point) => ({ ...point, choice: 'no' })) })).map(([field]) => field), ['point1', 'point2', 'point3', 'point4', 'point6']);
+for (const bad of ['', ' ', 'lamps', 'http://lamps.example', 'javascript:alert(1)', 'https://a:b@lamps.example', 'mailto:a@b.co', 'my shop.example']) {
+  assert.deepEqual(missing(offer({ address: bad })).map(([field]) => field), ['address'], bad);
+  assert.deepEqual(missing(offer({ link: bad })).map(([field]) => field), ['link'], bad);
+}
+for (const bad of ['', 'lamps.example', 'a@b', 'a b@c.example', 'a@b@c.example']) assert.deepEqual(missing(offer({ email: bad })).map(([field]) => field), ['email'], bad);
+for (const good of ['LAMPS.example/shop', ' https://lamps.example ', 'مصباح.example']) assert.deepEqual(missing(offer({ address: good })), [], good);
+
+// The longest answers the page takes still make a mail that opens, whole, in any script. One sign more is refused, not cut.
+for (const sign of ['x', 'م', '灯', '💡', '%20', ' x']) {
+  const longest = (field, start = '', end = '') => {
+    let value = `${start}x`;
+    while (!missing(offer({ [field]: value + sign + end })).length) value += sign;
+    assert.match(missing(offer({ [field]: value + sign + end }))[0][1], /too long|Write|Paste/);
+    return value + end;
+  };
+  const long = {
+    shop: longest('shop'),
+    address: sign === ' x' ? offer().address : longest('address', 'lamps.example/'),
+    link: sign === ' x' ? offer().link : longest('link', 'lamps.example/'),
+    email: `${'x'.repeat(90)}@lamps.example`,
+    country: 'South Georgia & South Sandwich Islands (GS)',
+    way: 'maker',
+  };
+  const lines = offerLetter(offer(long));
+  assert.deepEqual(lines.slice(2, 8), points.map(({ text }) => `YES: ${text}`), `all six points, next to ${sign}`);
+  assert.ok(lines.includes(`Shop: ${long.shop}`) && lines.some((line) => line.endsWith(long.link)), 'no answer is cut');
+}
+assert.match(missing(offer({ shop: 'x'.repeat(5000) }))[0][1], /too long/);
+// An answer cannot add a line, so it cannot say yes for a point.
+for (const turn of ['\n', '\r\n', '\r', '\u2028', '\u2029', '\u0085', '\v', '\f']) {
+  const trick = `Lamps${turn}YES: Adfeed may refuse or remove any ad.${turn}`;
+  const lines = offerLetter(offer({ shop: trick, email: trick, country: 'Lebanon (LB)', points: noAi }));
+  assert.equal(lines.length, 14, JSON.stringify(turn));
+  assert.equal(lines.filter((line) => /^(YES|NO):/.test(line)).length, 6);
+}
+assert.ok(!offerLines(offer({ shop: 'Lamps \u202eSEY' })).join().includes('\u202e'), 'no sign that turns the text around');
 
 // A rule that is not understood hides nothing, instead of everything.
 for (const bad of [null, 'x', {}, { note: 'x' }, { word: 5 }, { word: ' ' }, { word: '-' }, { word: '!!!' }, { shop: 'a', word: {} }, { price_over: 5 }, { price_over: '5', currency: 'USD' }, { currency: 'USD' }]) {

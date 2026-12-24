@@ -24,6 +24,14 @@ _Avoid_: Tab, category, playlist
 A full game a store gives away for now. An Ad that costs nothing and earns Adfeed nothing. Game extras, keys and test versions are not Free games.
 _Avoid_: Giveaway, freebie
 
+**New makers**:
+The Channel for ads that shops and makers send us themselves, for free. The owner checks the shop once. Each Ad earns Adfeed nothing and says that the shop or maker sent it.
+_Avoid_: Partners, advertisers, sponsored
+
+**Product list**:
+The file with a shop's products that Adfeed reads every day, in the format of Google Merchant Center.
+_Avoid_: Feed (that is what the Shopper swipes), catalog
+
 ### Catalog
 
 **Product**:
