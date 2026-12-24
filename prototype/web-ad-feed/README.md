@@ -42,13 +42,27 @@ No build step: Cloudflare serves the `site/` folder as it is.
 4. After a deploy, check:
    - The page's response has the `Content-Security-Policy` header, and an unknown path such as `/_headers` shows the not-found page.
    - `/agent-profile.json` is served as `application/json` with `Cache-Control: public, max-age=3600`. `PROFILE` in `site/catalog.js` points there, so if it breaks, the feed stops loading ads.
-5. With a custom domain, add `Strict-Transport-Security` to `_headers`, and move `PROFILE` to the new address. `*.pages.dev` already forces https.
+   - `/rules.html` opens the rules page. Cloudflare sends it on to `/rules`, and that is fine.
+5. With a custom domain, add `Strict-Transport-Security` to `_headers`, and move `PROFILE` to the new address. `*.pages.dev` already forces https. Change the contact address too, see below.
 6. In the project's build settings, preview branches should be off, so `main` (the Flutter app) is never built here.
 
 On an Android phone over USB: `adb reverse tcp:8731 tcp:8731`, then open http://localhost:8731 on the phone.
 
 Self-check: `node prototype/web-ad-feed/catalog.test.mjs` and `node prototype/web-ad-feed/database.test.mjs`
 Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (about 220 requests)
+
+## Rules, privacy, contact and reports (#78)
+
+`site/rules.html` is one plain page: where the ads come from, what is not allowed, how to report or remove an ad, privacy, and contact. It works without scripts. Details and Browse link to it.
+
+"Report this ad" in Details opens a mail that is ready to send, with the ad's name, seller and link (`site/report.js`). The page itself sends nothing.
+
+**To change the contact address**, change it in these two files. A test fails when they differ.
+
+1. `CONTACT` in `site/report.js`
+2. `site/rules.html`, under Contact: once in the link and once in the text. If the new address is not at Gmail, also change the sentence about Gmail under "When you write to us".
+
+**The privacy text must stay true.** A test fails when the security policy allows a service that the page does not name. It cannot see a change in what we send to a service we already use, or what we save on the device. So when that changes, change the page too, and its date at the end.
 
 ## The ad database (#88)
 
@@ -156,7 +170,7 @@ In `sources`, `last_run_at` says when the job last ran, and `last_problem` says 
    - `store_hosts`, such as `{epicgames.com,itch.io}`. Subdomains count. A network that sells for many shops needs all their addresses.
    - `channel`: the name people see. A new name is a new channel, and the page needs no change for it. Leave it out for shop products: they belong in `Shops`.
    - `credit_url`, if the source asks for a link back. Every card then shows it.
-3. Add the host of its pictures to `MEDIA_HOSTS` in `site/catalog.js`, to `site/_headers` and to the meta tag in `site/index.html`. A test fails when these differ.
+3. Add the host of its pictures to `MEDIA_HOSTS` in `site/catalog.js`, to `site/_headers` and to the meta tag in `site/index.html`. A test fails when these differ. Then say in the privacy part of `site/rules.html` what that host receives.
 4. Taste learns per kind. If the ads are of a kind in `site/taxonomy.js`, give their category the same name, such as `Shoes`. If not, add the kind to `STORED_CATEGORIES` there. Ads of an unknown kind still show, but teach nothing.
 5. The owner sets `is_on` to `true`.
 
@@ -234,9 +248,9 @@ Everything from the catalog is written by thousands of sellers and treated as un
 - **Bad data is contained:** a malformed product is skipped on its own. Pages, text and the cart are capped in size.
 - **Saved data** (preferences, cart, taste) is checked field by field when read, so a tampered value cannot run code or reach another host.
 - **Headers** (`site/_headers`): a Content-Security-Policy that allows scripts only from the site, network calls only to `catalog.shopify.com` and the ad database, plus Cloudflare Web Analytics (`static.cloudflareinsights.com` script, `cloudflareinsights.com` beacon; cookieless visit counts), no framing; plus `nosniff`, `X-Frame-Options: DENY`, a referrer policy and a permissions policy.
-- **What Shopify receives:** the searches, country and filters, the ids in the cart when it is opened, and the visitor's IP address. The Details sheet says so.
+- **What Shopify receives:** the searches, country and filters, some product ids, and the visitor's IP address. The ids are those in the cart when it is opened, the ad that "similar" starts from, the last thing put in the cart, and each photo ad on screen or next to it. The rules page says so.
 - **The ad database:** the page has the public key, which can read the ads that passed and the rules that are on, and can change nothing. Tests check this as the real database roles. The secret key is only in GitHub's secrets.
-- **What GamerPower receives:** the visitor's IP address, when a picture of a free game loads. No page address is sent with it. The Details sheet says so.
+- **What GamerPower receives:** the visitor's IP address, when a picture of a free game loads. The rules page says so. The picture is asked for without the address of our page.
 - **What Supabase receives:** the visitor's country and IP address. We store nothing about visitors. Supabase keeps its own short request logs.
 
 ## Tested
@@ -258,6 +272,7 @@ Everything from the catalog is written by thousands of sellers and treated as un
   - At 390x844: the database off, and the cart and "similar" for a shop ad.
   - Five real links were followed: Epic (2), itch.io, IndieGala, and one key on Alienware Arena.
   - Not tested: a real Steam or GOG link, the daily job on GitHub, and a real phone.
+- The rules page and reports (2026-12-24), in headless Chrome at 320x568, 390x844 and 1280x800, served by `serve.py`, with live Shopify ads and made-up free games: the report link of a live ad and of a free game, every button in Details and Browse within reach, and the rules page with scripts off. No mail was sent. Not tested: a real mail app, and a real phone.
 - Not tested: a real iPhone, Firefox, Add to Home Screen, the native share menu, reduced motion, the 10-minute price expiry, screen readers, slow networks.
 
 ## Still open

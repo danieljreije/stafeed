@@ -1,5 +1,6 @@
 import { freshCart, lookup, photosOf, search } from './catalog.js';
 import { DATABASE, FOR_YOU, SHOPS, channelsOf, cleanRules, hides, loadAds, loadRules, narrowPrice, storedIn } from './database.js';
+import { reportLink } from './report.js';
 import { chance, cleanScores, learn, pick, setLiked, stance } from './taste.js';
 import { ALL_KINDS, CATEGORIES, COLORS, GENDERS, KINDS, PRICES, SIZES, STORED_CATEGORIES, TIERS, kindsOf, sourcesFor } from './taxonomy.js';
 import { COUNTRIES, countryOf } from './zones.js';
@@ -377,6 +378,7 @@ function render(card, source) {
       restart();
     };
     $('.share', detailsSheet).onclick = () => share(card);
+    $('.report', detailsSheet).href = reportLink(card);
     detailsSheet.showModal();
   };
 
@@ -1117,7 +1119,6 @@ addEventListener('keydown', (event) => {
   event.preventDefault();
   feed.scrollBy({ top: step * feed.clientHeight, behavior: reducedMotion ? 'auto' : 'smooth' });
 });
-$('.database', detailsSheet).hidden = !DATABASE.key;
 // Each visit opens with the question, and the feed waits for it, so the very first ads already follow the answer.
 if (visiting) restart();
 else {

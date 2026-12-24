@@ -164,4 +164,16 @@ video, .slides img { object-fit: contain; }
   .calm header, .calm .rail, .calm .segments { opacity: 1; }
 }
 a.solid, a.ghost { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
-.feedback { margin-top: 8px; width: 100%; color: inherit; }
+.wide { margin-top: 8px; width: 100%; color: inherit; }
+.wide + .hint { margin-top: 8px; }
+.sheet p a, .page p a { color: var(--ink); text-underline-offset: 3px; }
+
+/* The rules page: plain text that scrolls, unlike the feed */
+.page, .page body { height: auto; overflow: visible; }
+.page main { max-width: 520px; margin: 0 auto; padding: 24px 16px 40px; }
+.page h1 { position: static; width: auto; height: auto; margin-bottom: 12px; clip-path: none; font-size: 24px; line-height: 1.25; }
+.page h2 { margin: 32px 0 8px; font-size: 19px; }
+.page h3 { margin: 20px 0 8px; font-size: 15px; }
+.page p, .page ul { margin-bottom: 10px; color: var(--dim); }
+.page ul { display: grid; gap: 6px; padding-left: 18px; }
+.page strong { color: var(--ink); }
