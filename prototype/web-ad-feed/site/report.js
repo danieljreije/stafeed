@@ -13,7 +13,8 @@ function fit(value, room) {
 // Not encodeURIComponent: that throws on half an emoji, which a cut title can end with. A mail link has no + for a space.
 const encode = (fields) => `${new URLSearchParams(fields)}`.replaceAll('+', '%20');
 
+// The link gets the most room: cut short, it may no longer lead to the ad.
 export function reportLink({ title, seller, link }) {
-  const body = [`Ad: ${fit(title, 600)}`, `Seller: ${fit(seller, 300)}`, `Link: ${fit(link, 700)}`, '', 'What is wrong with this ad?', ''].join('\r\n');
+  const body = [`Ad: ${fit(title, 500)}`, `Seller: ${fit(seller, 250)}`, `Link: ${fit(link, 950)}`, '', 'What is wrong with this ad?', ''].join('\r\n');
   return `mailto:${CONTACT}?${encode({ subject: 'Report an ad on Adfeed', body })}`;
 }

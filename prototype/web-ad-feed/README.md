@@ -250,7 +250,7 @@ Everything from the catalog is written by thousands of sellers and treated as un
 - **Headers** (`site/_headers`): a Content-Security-Policy that allows scripts only from the site, network calls only to `catalog.shopify.com` and the ad database, plus Cloudflare Web Analytics (`static.cloudflareinsights.com` script, `cloudflareinsights.com` beacon; cookieless visit counts), no framing; plus `nosniff`, `X-Frame-Options: DENY`, a referrer policy and a permissions policy.
 - **What Shopify receives:** the searches, country and filters, some product ids, and the visitor's IP address. The ids are those in the cart when it is opened, the ad that "similar" starts from, the last thing put in the cart, and each photo ad on screen or next to it. The rules page says so.
 - **The ad database:** the page has the public key, which can read the ads that passed and the rules that are on, and can change nothing. Tests check this as the real database roles. The secret key is only in GitHub's secrets.
-- **What GamerPower receives:** the visitor's IP address, when a picture of a free game loads. No page address is sent with it. The rules page says so.
+- **What GamerPower receives:** the visitor's IP address, when a picture of a free game loads. The rules page says so. The picture is asked for without the address of our page.
 - **What Supabase receives:** the visitor's country and IP address. We store nothing about visitors. Supabase keeps its own short request logs.
 
 ## Tested

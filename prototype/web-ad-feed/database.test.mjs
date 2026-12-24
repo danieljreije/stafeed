@@ -162,6 +162,8 @@ for (const sign of ['x', '灯', '💡', 'م']) { // cards cut names at 200, whic
   const long = letter(toStoredCard(row({ title: `a${sign.repeat(500)}`, shop: `a${sign.repeat(500)}`, link: `https://lamps.example/${sign.repeat(5000)}` })));
   assert.ok(long[0].startsWith(`Ad: a${sign.repeat(40)}`) && long[1].startsWith(`Seller: a${sign.repeat(20)}`) && long[2].startsWith('Link: https://lamps.example/'));
 }
+const arabic = `https://lamps.example/products/${encodeURIComponent('م'.repeat(70))}?variant=47470515290265&_gsid=X17Q639ab85x&utm_source=shopify&utm_medium=catalog`;
+assert.equal(letter({ ...card, title: '灯'.repeat(200), seller: '灯'.repeat(200), link: arabic })[2], `Link: ${arabic}`, 'a long shop link arrives whole');
 assert.ok(letter({ ...card, title: `${'a'.repeat(99)}\ud83d` })[0].startsWith('Ad: aaa'), 'half an emoji does not stop the report');
 
 // The rules page: our address without scripts, and every service the page may ask is named in the privacy part.
