@@ -213,7 +213,9 @@ function addStored(always) {
 
 function show(card, source = { kind: card.kind }) {
   seen.add(card.id);
-  status.before(render(card, source));
+  const ad = render(card, source);
+  status.before(ad);
+  watcher.observe(ad); // only once it is on the page: Chrome reports a loose ad as out of view, which looked like a skip
 }
 
 async function loadMore() {
@@ -445,7 +447,6 @@ function render(card, source) {
     showPhotos(ad);
     if (ad === active) play(ad);
   };
-  watcher.observe(ad);
   return ad;
 }
 
