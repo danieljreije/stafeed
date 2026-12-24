@@ -64,10 +64,10 @@ export async function refreshAds(
   for (const id of on) {
     let problem: string | null = null;
     let note: string | null = null;
-    const start = Date.now();
     try {
       const source = sources.find((s) => s.id === id) ?? (await shopOf(call, id, shopSource));
       const ads = await source.fetchAds(log);
+      const start = Date.now();
       if (ads.length > MAX_ADS) log(`${id}: sent ${ads.length} ads, only the first ${MAX_ADS} are used.`);
       const used = ads.slice(0, MAX_ADS);
       let skipped = 0;

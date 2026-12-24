@@ -66,7 +66,7 @@ export function offerLines({ shop, address, country, email, way, link, points })
     '',
     `Shop: ${clean(shop)}`,
     `Address: ${webAddress(address)}`,
-    `Country: ${country}`,
+    `Country: ${clean(country)}`,
     `Email: ${clean(email)}`,
     `${way === 'list' ? 'Product list' : 'Store page'}: ${webAddress(link)}`,
     ...(way === 'list' ? [] : ['A picture or a short video is with this mail.']),

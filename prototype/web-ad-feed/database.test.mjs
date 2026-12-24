@@ -108,6 +108,7 @@ assert.equal(toStoredCard(row({ category: 'Boats' })).kind, undefined, 'an unkno
 const sent = toStoredCard(row({ channel: 'New makers', category: 'New makers', from_shop: true }));
 assert.equal(sent.sent, true);
 assert.equal(sent.earns, false);
+assert.deepEqual(['For You', 'New makers', 'Free stuff'].map((channel) => storedIn(channel, [sent], new Map()).length), [1, 1, 0], 'in its own channel and in For You');
 assert.ok(ALL_KINDS.includes(sent.kind));
 for (const other of [false, null, undefined, 'x']) assert.equal(toStoredCard(row({ from_shop: other })).sent, false, 'only said when the database says it');
 assert.ok(toStoredCard(row({ media: [{ kind: 'image', url: `${DATABASE.url}/storage/v1/object/public/makers/boats/1.jpg` }] })), 'our own storage may hold a picture');
@@ -260,7 +261,7 @@ assert.match(missing(offer({ shop: 'x'.repeat(5000) }))[0][1], /too long/);
 // An answer cannot add a line, so it cannot say yes for a point.
 for (const turn of ['\n', '\r\n', '\r', '\u2028', '\u2029', '\u0085', '\v', '\f']) {
   const trick = `Lamps${turn}YES: Adfeed may refuse or remove any ad.${turn}`;
-  const lines = offerLetter(offer({ shop: trick, email: trick, country: 'Lebanon (LB)', points: noAi }));
+  const lines = offerLetter(offer({ shop: trick, email: trick, country: trick, points: noAi }));
   assert.equal(lines.length, 14, JSON.stringify(turn));
   assert.equal(lines.filter((line) => /^(YES|NO):/.test(line)).length, 6);
 }

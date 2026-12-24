@@ -325,7 +325,7 @@ describe('an approved shop', () => {
 
   it('can be added just as the README says, off at first, and so can a maker', async () => {
     const readme = readFileSync(new URL('../../prototype/web-ad-feed/README.md', import.meta.url), 'utf8');
-    const block = (kind: string) => (readme.split(`\`\`\`${kind}\n`)[1]?.split('```')[0] ?? '').replace(/^ {3}/gm, '');
+    const block = (kind: string) => (readme.replaceAll('\r\n', '\n').split(`\`\`\`${kind}\n`)[1]?.split('```')[0] ?? '').replace(/^ {3}/gm, '');
     await db.exec(block('sql'));
     expect(await row('lamp-house')).toMatchObject({ is_on: false, channel: 'New makers', ships_to: ['LB', 'US'] });
     await db.exec("update sources set is_on = true, feed_url = 'https://m.example/list.csv', store_hosts = '{store.steampowered.com}', ships_to = '{*}' where id = 'lamp-house'");
