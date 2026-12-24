@@ -16,6 +16,14 @@ _Avoid_: The prototype, the web experiment
 Where Adfeed's ads come from: a Merchant, a Brand or a network. The owner says yes once per Source, never per ad.
 _Avoid_: Provider, partner
 
+**Channel**:
+A part of Adfeed the Shopper can choose to watch: For You, Shops, or a kind of stored ads such as Free stuff. Each Source belongs to one. Shown only while it has ads.
+_Avoid_: Tab, category, playlist
+
+**Free game**:
+A full game a store gives away for now. An Ad that costs nothing and earns Adfeed nothing. Game extras, keys and test versions are not Free games.
+_Avoid_: Giveaway, freebie
+
 ### Catalog
 
 **Product**:
@@ -66,6 +74,7 @@ _Avoid_: Card, post, product card (in domain talk)
 
 **For You**:
 The permanent default feed, ranked by the shopper's long-term taste. Never changed by a Shopping Session.
+In Adfeed: the Channel that mixes the ads of all the others.
 _Avoid_: Home feed, main feed
 
 **Shopping Session**:

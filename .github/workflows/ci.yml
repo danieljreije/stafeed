@@ -71,7 +71,7 @@ jobs:
         working-directory: supabase
         run: |
           npm ci
-          npx vitest run tests/ad_database.test.ts tests/link_check.test.ts
+          npx vitest run tests/ad_database.test.ts tests/link_check.test.ts tests/gamerpower.test.ts
 
       # Without the secrets the daily job must end quietly.
       - name: Daily ad job without secrets

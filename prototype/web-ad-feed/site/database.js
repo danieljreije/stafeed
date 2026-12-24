@@ -1,6 +1,7 @@
 // The ad database (#88): ads that passed its checks, and the owner's filter rules for the live Shopify ads.
 // It is an extra. When it is off, down, slow or refuses, both loads fail and the feed runs on live ads alone.
 import { formatPrice, isHttps, isMedia, majorUnits, text } from './catalog.js';
+import { ALL_KINDS } from './taxonomy.js';
 
 // The one place for the address and key. This is the public key: it can only read, and only what the database lets
 // everyone see. An empty key switches the database off. The address is also in _headers and in index.html.
@@ -10,7 +11,9 @@ export const DATABASE = {
 };
 const TIMEOUT = 5000;
 const MAX_RULES = 500;
-const MAX_ADS = 60; // the newest ones; keeps a visit small on the free plan's 5 GB a month
+// The newest ones; keeps a visit small on the free plan's 5 GB a month.
+// shortcut: all channels share this, ask per channel when one source can fill it.
+const MAX_ADS = 60;
 
 async function read(table, params, { url, key }) {
   if (!key) return []; // off: no request at all
@@ -30,7 +33,7 @@ export async function loadRules(database = DATABASE) {
 
 export async function loadAds(country, database = DATABASE) {
   const rows = await read('ads', {
-    select: 'id,source_name,title,shop,link,price_minor,currency,monetisation,media,ends_at',
+    select: 'id,source_name,channel,credit_url,title,shop,category,link,price_minor,currency,monetisation,media,ends_at',
     ...(country && { ships_to: `cs.{${country}}` }),
     order: 'added_at.desc',
     limit: MAX_ADS,
@@ -44,7 +47,10 @@ export function toStoredCard(row, now = Date.now()) {
   const title = text(row?.title);
   const seller = text(row?.shop);
   const from = text(row?.source_name);
-  if (typeof row?.id !== 'string' || !row.id || !title || !seller || !from || !isHttps(row.link)) return null;
+  const channel = text(row?.channel);
+  const category = text(row?.category);
+  if (typeof row?.id !== 'string' || !row.id || !title || !seller || !from || !channel || !isHttps(row.link)) return null;
+  if (row.credit_url && !isHttps(row.credit_url)) return null; // its source asks for a link back: without one it may not be shown
   const media = (Array.isArray(row.media) ? row.media : []).filter((m) => isMedia(m?.url));
   const clip = media.find((m) => m.kind === 'video');
   const images = media.filter((m) => m.kind === 'image').slice(0, 5).map((m) => m.url);
@@ -59,11 +65,16 @@ export function toStoredCard(row, now = Date.now()) {
     title,
     seller,
     from,
+    channel,
+    category,
+    kind: ALL_KINDS.find((kind) => kind.split('/')[1] === category),
+    credit: row.credit_url || null,
     earns: row.monetisation !== 'none',
     endsAt,
     link: row.link,
     available: true,
-    price: formatPrice({ amount: row.price_minor, currency: row.currency }),
+    free: row.price_minor === 0,
+    price: row.price_minor === 0 ? 'Free' : formatPrice({ amount: row.price_minor, currency: row.currency }),
     was: '',
     off: 0,
     rating: null,
@@ -72,6 +83,26 @@ export function toStoredCard(row, now = Date.now()) {
     poster: isMedia(clip?.poster_url) ? clip.poster_url : images[0] ?? null,
     images: clip ? [] : images,
   };
+}
+
+// ---------- Channels ----------
+// Each stored ad says which channel it is in (`sources.channel`), so a new channel needs no code here.
+// For You mixes everything. Shops has the live shop ads, and stored ads of shops.
+
+export const FOR_YOU = 'For You';
+export const SHOPS = 'Shops';
+
+// The channels to choose from, or none when there is nothing to choose. The one in use stays, so there is a way back.
+export function channelsOf(stored, current, now = Date.now()) {
+  const own = new Set(stored.filter((card) => card.endsAt > now).map((card) => card.channel));
+  own.add(current).delete(FOR_YOU);
+  own.delete(SHOPS);
+  return own.size ? [FOR_YOU, SHOPS, ...own] : [];
+}
+
+// The stored ads this channel can still show: not seen, and not over.
+export function storedIn(channel, stored, seen, now = Date.now()) {
+  return stored.filter((card) => (channel === FOR_YOU || card.channel === channel) && !seen.has(card.id) && card.endsAt > now);
 }
 
 // ---------- Filter rules ----------

@@ -9,7 +9,7 @@ const MAX_PAGE = 50; // the catalog's own page limit; anything past it is ignore
 const MAX_TEXT = 200; // seller-written titles and names longer than this are cut
 const MAX_CART = 500;
 // Where photos and videos may load from. A new source adds its host here, in _headers and in index.html.
-export const MEDIA_HOSTS = ['cdn.shopify.com'];
+export const MEDIA_HOSTS = ['cdn.shopify.com', 'www.gamerpower.com'];
 
 async function call(name, catalog) {
   const send = () => fetch(ENDPOINT, {

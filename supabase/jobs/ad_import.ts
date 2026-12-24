@@ -3,6 +3,7 @@
 // which of them are shown.
 
 import type { Availability, Category, Media, Monetisation, Money } from '../functions/_shared/domain.ts';
+import { gamerPower } from './gamerpower.ts';
 import { followLink, reasonOf, type LinkResult } from './link_check.ts';
 
 /** One ad as a source hands it over: a Product with one Offer. */
@@ -32,12 +33,12 @@ export interface SourceAdapter {
   readonly id: string;
   /** Why we may show these ads; kept with every picture and video. */
   readonly rights: string;
-  /** Everything the source offers today. Throw when it cannot be read. */
-  fetchAds(): Promise<readonly ImportedAd[]>;
+  /** Everything the source offers today; what is missing gets deleted. Throw when it cannot be read. */
+  fetchAds(log: (line: string) => void): Promise<readonly ImportedAd[]>;
 }
 
-/** A new source is one adapter here plus one row in `sources`. #79 adds GamerPower. */
-export const adapters: readonly SourceAdapter[] = [];
+/** A new source is one adapter here plus one row in `sources`. */
+export const adapters: readonly SourceAdapter[] = [gamerPower()];
 
 /** Calls a function of the ad database migration. */
 export type CallDatabase = (name: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -61,7 +62,7 @@ export async function refreshAds(
     try {
       const source = sources.find((s) => s.id === id);
       if (!source) throw new Error('there is no code for this source yet');
-      const ads = await source.fetchAds();
+      const ads = await source.fetchAds(log);
       if (ads.length > MAX_ADS) log(`${id}: sent ${ads.length} ads, only the first ${MAX_ADS} are used.`);
       const used = ads.slice(0, MAX_ADS);
       let skipped = 0;

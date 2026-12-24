@@ -54,11 +54,13 @@ Live check of every category search: `node prototype/web-ad-feed/probe.mjs LB` (
 
 Ads from sources you said yes to are stored in Supabase. A computer checks them every day. The page shows only the ads that passed. Shopify's ads are never stored: they stay live, and only your filter rules touch them.
 
-No source is approved yet, so the list of sources is empty and no stored ad is shown.
+One source is ready: GamerPower, for free games. It is switched off until you turn it on, so no stored ad is shown yet.
 
 ### Set it up (once, in this order)
 
-1. **Add the new tables.** On supabase.com open the project `adfeed`, then **SQL Editor**. Copy everything from `supabase/migrations/20261224000000_ad_database.sql`, paste it and press **Run**. Run it only once.
+1. **Add the new tables.** On supabase.com open the project `adfeed`, then **SQL Editor**. There are two files. Do them one after the other, in this order. For each one: copy everything, paste it, press **Run**, and wait until it says it worked. Run each file only once.
+   1. `supabase/migrations/20261224000000_ad_database.sql`
+   2. `supabase/migrations/20261224120000_channels_free_games.sql`
    - Supabase may later warn that the views `ads` and `ad_status` are "security definer". That is on purpose: `ads` is the only door for the page.
 2. **Give the daily job its key.** In Supabase open **Project Settings**, then **API Keys**, and copy a **secret** key. On GitHub open this repo, then **Settings**, **Secrets and variables**, **Actions**, and add two secrets:
    - `SUPABASE_URL` is `https://mjzqwnttjydlcjwaeqjn.supabase.co`
@@ -66,8 +68,23 @@ No source is approved yet, so the list of sources is empty and no stored ad is s
 3. **Try the job.** On GitHub open **Actions**, **Refresh ads**, **Run workflow**. It should say "No source is on. Nothing to bring in."
 4. **Put the page live**, as in "How a change goes live" above.
 5. **Check it once.** Add a rule with `category` = `Fashion` (see below) and open the live page: no Fashion ads should come. Then delete the rule.
+6. **Switch on the free games** when you want them. See the next part.
 
 Until step 1 is done, the database refuses the page. The page then works as it did before.
+
+### Turn on free games
+
+1. In Supabase open **Table Editor**, then the table `sources`. In the row `gamerpower`, change `is_on` to `true` and save.
+2. On GitHub open **Actions**, **Refresh ads**, **Run workflow**. It should say how many ads it saved. After that it runs by itself every day.
+3. Open the live page. Under the country there are now three channels: **For You**, **Shops** and **Free stuff**.
+
+Good to know:
+
+- Only games on Epic, Steam, itch.io and GOG are shown. On 2026-12-24 that was about 9 of the 19 full games in the list, going by their names. 7 others were on IndieGala.
+- To allow one more store, add its address to `store_hosts` in that row, such as `indiegala.com`. The card then shows the store's address as its name. **Never add `gamerpower.com`**: every link would then pass the check.
+- GamerPower asks for a link back. It is in the column `credit_url`. Keep it.
+- A rule with `price_under` hides free games too, because they cost 0.
+- To hide one game, make a rule with a `word` from its name.
 
 ### Turn a source off
 
@@ -112,10 +129,12 @@ In **Table Editor** open `ad_status`. Each row is one stored ad. `why_hidden` sa
 | filter rule 3 | your rule with `id` 3 hides it |
 | link leads to x.com, not to a store of this source | add `x.com` to `store_hosts` in `sources` if it is a right store |
 | link problem | the link is broken, too slow or not safe |
-| not seen for 3 days | the source stopped sending it, or the daily job stopped |
+| not seen for 3 days | the daily job stopped, or it could not read the source for 3 days |
 | offer has ended, out of stock, no picture or video, banned kind of product | what it says |
 
 One more check happens in the page: it leaves out pictures and videos from a place it does not know.
+
+An ad that its source no longer sends is not in the list: the next daily run deletes it.
 
 In `sources`, `last_run_at` says when the job last ran, and `last_problem` says what went wrong.
 
@@ -126,14 +145,20 @@ In `sources`, `last_run_at` says when the job last ran, and `last_problem` says 
 - If the database is slow, the first few ads of a first visit can come before the rules.
 - Supabase pauses a free project after a week without use. The daily job should prevent that. If it happens, open the project and press **Restore**.
 - GitHub stops daily jobs in a repo with no activity for 60 days. The ads then hide by themselves after 3 days.
-- Ads that no source sent for 30 days are deleted by the job.
+- If only GamerPower is down, the rest works. The free games we have stay until they end, for 3 days at most.
+- Ads of a source that is off are deleted by the job after 30 days.
 
 ### Add a source (for developers)
 
 1. Write one adapter in `supabase/jobs/ad_import.ts` that returns its ads, and add it to `adapters`. Give banned products a banned category, so they stay hidden.
-2. Add a row to `sources` with the same `id` and its `store_hosts`, such as `{epicgames.com,itch.io}`. Subdomains count. A network that sells for many shops needs all their addresses.
+   - The job deletes what the adapter no longer returns. So it must return everything the source has today, or throw.
+2. Add a row to `sources`, in a new migration, with the same `id` and:
+   - `store_hosts`, such as `{epicgames.com,itch.io}`. Subdomains count. A network that sells for many shops needs all their addresses.
+   - `channel`: the name people see. A new name is a new channel, and the page needs no change for it. Leave it out for shop products: they belong in `Shops`.
+   - `credit_url`, if the source asks for a link back. Every card then shows it.
 3. Add the host of its pictures to `MEDIA_HOSTS` in `site/catalog.js`, to `site/_headers` and to the meta tag in `site/index.html`. A test fails when these differ.
-4. The owner sets `is_on` to `true`.
+4. Taste learns per kind. If the ads are of a kind in `site/taxonomy.js`, give their category the same name, such as `Shoes`. If not, add the kind to `STORED_CATEGORIES` there. Ads of an unknown kind still show, but teach nothing.
+5. The owner sets `is_on` to `true`.
 
 How it works: the tables hold only facts. The view `ad_status` works out why an ad is hidden each time it is read, and the view `ads` gives the page the ones that passed. The address and public key are in `site/database.js`; an empty key switches the database off. The rule matching exists twice, in SQL and in `site/database.js`, and `shared/ads/hide_rule_cases.json` tests both.
 
@@ -147,6 +172,17 @@ How it works: the tables hold only facts. The view `ad_status` works out why an 
     - So the country tab keeps only shops that have set up delivery to the country: each product lists the delivery options its shop offers there ("Cash On Delivery", "Within Beirut"...), and foreign shops usually list none.
     - For Lebanon (2026-12-13) this removed 90 of 392 ads (23%) across the first pages of every subcategory, and left every subcategory with ads. Most removed shops were clearly foreign; a few looked Lebanese (Abed Tahan), so the rule is not exact.
   - Worldwide shows videos only.
+- **Channels (#79, not live yet).** For You mixes everything, Shops has the shop ads, Free stuff has free games. The line with the channels appears only when the database has ads for one. Without them the page is as before.
+  - The choice is not saved. Each visit opens on For You.
+  - Free stuff hides the country, the filters, the cart button on the ad and "similar", because they are about shops. The cart on top stays, so saved things can always be reached.
+  - While a category, a search or "similar" is on, its line takes the place of the channels.
+  - In For You, a free game may come before each search: one time in four at first, more often if the Shopper likes them, less if they skip them. "Free games" is also a pick in the opening question and in the ad profile.
+- **Free games.** From GamerPower, through the ad database. Each card says Free, links to the store, and has a link back to GamerPower.
+  - **Full games only.** GamerPower's own type is not enough: on 2026-12-24 a Steam key on another site was listed as a full game. So names with words like key, DLC, beta, demo or pack are left out too. A real game with such a word in its name is lost.
+  - **The link** goes to the store itself, not through GamerPower. The job follows GamerPower's link once a day to find it.
+  - **The end.** GamerPower does not say which time zone its dates are in, and the hour is often just 23:59. We take the earliest time it can mean (UTC+14). So a game can disappear up to about a day early, and should not stay too long. If no end is given, it stays while GamerPower lists it. If an offer ends while the page is open, the card says so and loses its button.
+  - **Countries.** A download goes everywhere, so free games are shown in every country. Some stores leave out a few countries. We cannot know which, so Details says it.
+  - Games that sound adult or like gambling get a banned category and stay hidden.
 - **Categories.** 13 categories and 39 subcategories, each a set of searches inside a Shopify taxonomy code (`taxonomy.js`).
 - **Filters.** Search text, price range, price level, rating, review count, condition, made for, color and size. These are all the catalog offers; it has no sort order.
 - **Similar.** Any ad can start a feed of products like it.
@@ -194,12 +230,13 @@ Everything from the catalog is written by thousands of sellers and treated as un
 
 - **No HTML injection.** Catalog and saved text only reach the page as text (`textContent`); there is no `innerHTML`, `eval` or URL-driven code.
 - **Links:** https only, with no user name or password hidden in them. They open the seller's site in a new tab with `rel=noopener`.
-- **Media:** photos and videos load only from the hosts in `MEDIA_HOSTS` (today `cdn.shopify.com`), in the code and in the Content-Security-Policy, so a seller cannot point the page at a tracker.
+- **Media:** photos and videos load only from the hosts in `MEDIA_HOSTS` (today `cdn.shopify.com` and `www.gamerpower.com`), in the code and in the Content-Security-Policy, so a seller cannot point the page at a tracker.
 - **Bad data is contained:** a malformed product is skipped on its own. Pages, text and the cart are capped in size.
 - **Saved data** (preferences, cart, taste) is checked field by field when read, so a tampered value cannot run code or reach another host.
 - **Headers** (`site/_headers`): a Content-Security-Policy that allows scripts only from the site, network calls only to `catalog.shopify.com` and the ad database, plus Cloudflare Web Analytics (`static.cloudflareinsights.com` script, `cloudflareinsights.com` beacon; cookieless visit counts), no framing; plus `nosniff`, `X-Frame-Options: DENY`, a referrer policy and a permissions policy.
 - **What Shopify receives:** the searches, country and filters, the ids in the cart when it is opened, and the visitor's IP address. The Details sheet says so.
 - **The ad database:** the page has the public key, which can read the ads that passed and the rules that are on, and can change nothing. Tests check this as the real database roles. The secret key is only in GitHub's secrets.
+- **What GamerPower receives:** the visitor's IP address, when a picture of a free game loads. No page address is sent with it. The Details sheet says so.
 - **What Supabase receives:** the visitor's country and IP address. We store nothing about visitors. Supabase keeps its own short request logs.
 
 ## Tested
@@ -215,6 +252,7 @@ Everything from the catalog is written by thousands of sellers and treated as un
 - The personal feed (2026-12-19), in the desktop app's browser pane at 375x812 and 320x568, served by `serve.py`: no catalog request before the start sheet closes, picks saved, first ads from the picked kinds, the line on the ad in every mode except the cart slot, the profile sheet (like, forget, skipped kinds, wipe, keyboard focus kept), picks holding at 9 after a signal, opening Details not counting as a like, tampered saved scores dropped, skipping the start with Escape, no sideways overflow, no CSP errors. Not seen on a real phone.
 - The per-visit question (2026-12-24), same pane and server: picks saved by the first version dropped and their scores removed, the question shown with nothing pressed and no catalog request, picks kept out of the saved scores (also after a signal), a reload inside the visit not asking again, the time noted when the page is left, 31 minutes away asking again (after a reload, and in a page that stayed open, with hiding simulated), a short break not asking, skipping with Escape giving the general feed, a saved category cleared once something is picked, the profile sheet (picks listed apart, pick, forget), the sheet fitting 320x568, no console errors. Not seen on a real phone.
 - The ad database (2026-12-24), in the desktop app's browser pane with a copy of the page and a fake database on the same PC, live Shopify ads: database off (no request), answering, refusing with 401, and not answering for 5 seconds. Hostile text shown as plain text, bad rows left out, a hidden category gone, no wait in any case. The real database, its limits and a real phone were not tested.
+- Channels and free games (2026-12-24), in the desktop app's browser pane at 320x568, 390x844 and 1280x800. It used a copy of the page and a fake database on the same PC, with GamerPower's real list and live Shopify ads: switching channels back and forth, the end of Free stuff, picking free games, the ad profile, a category and back, the Details sheet, a tap on the link back, an offer that ended while the page was open, hostile text, bad rows left out, and the database off, refusing, slow and empty. Five real links were followed: Epic (2), itch.io, IndieGala and one key on Alienware Arena. No real Steam or GOG link was seen. The daily job has not run on GitHub yet.
 - Not tested: a real iPhone, Firefox, Add to Home Screen, the native share menu, reduced motion, the 10-minute price expiry, screen readers, slow networks.
 
 ## Still open

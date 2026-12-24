@@ -39,6 +39,13 @@ export function pick(kinds, scores, count, random = Math.random) {
   return picked;
 }
 
+// How likely a stored ad of this kind comes before the next search: one time in four when the Shopper has no taste yet.
+// It is measured against all other kinds, so picking Fashion makes free games rarer, and picking free games makes them common.
+export function chance(kind, kinds, scores) {
+  const average = kinds.reduce((sum, other) => sum + weight(scores[other]), 0) / kinds.length;
+  return weight(scores[kind]) / (weight(scores[kind]) + 3 * average);
+}
+
 // Saved scores, with anything unknown or out of range dropped.
 export function cleanScores(saved, kinds) {
   const scores = {};

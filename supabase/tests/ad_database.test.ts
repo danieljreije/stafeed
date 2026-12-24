@@ -7,29 +7,9 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { PROHIBITED_CATEGORIES } from '../functions/_shared/prohibited.ts';
 import ruleCases from '../../shared/ads/hide_rule_cases.json' with { type: 'json' };
-import { main, refreshAds, supabaseCall, type CallDatabase, type ImportedAd, type SourceAdapter } from '../jobs/ad_import.ts';
+import { main, refreshAds, supabaseCall, type ImportedAd, type SourceAdapter } from '../jobs/ad_import.ts';
+import { as, jobCall, shown } from './support/ad_job.ts';
 import { migratedDb } from './support/migrated_db.ts';
-
-type Role = 'anon' | 'authenticated' | 'service_role';
-
-async function as<T>(db: PGlite, role: Role, run: () => Promise<T>): Promise<T> {
-  await db.exec(`set role ${role}`);
-  try {
-    return await run();
-  } finally {
-    await db.exec('reset role');
-  }
-}
-
-/** The database functions as the job's own role, as Supabase's web API would call them. */
-const jobCall = (db: PGlite): CallDatabase => async (name, args) => {
-  const keys = Object.keys(args);
-  const values = Object.values(args).map((v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : v));
-  const { rows } = await as(db, 'service_role', () =>
-    db.query<{ value: unknown }>(`select * from ${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as t(value)`, values),
-  );
-  return name === 'start_ad_run' ? rows.map((r) => r.value) : rows[0]?.value;
-};
 
 const lamp: ImportedAd = {
   id: '1',
@@ -60,8 +40,6 @@ async function bringIn(db: PGlite, ads: unknown[] | Error, finalHost: string | n
   return { ok, lines };
 }
 
-const shown = (db: PGlite) =>
-  as(db, 'anon', async () => (await db.query<{ id: string; ships_to: string[] }>('select id, ships_to from ads order by id')).rows);
 const why = async (db: PGlite, id = 'lamps:1') =>
   (await db.query<{ why_hidden: string | null }>('select why_hidden from ad_status where id = $1', [id])).rows[0]?.why_hidden;
 
@@ -111,7 +89,7 @@ describe.each([false, true])('access (new tables open by default: %s)', (openDef
     const { fields } = await as(db, 'anon', () => db.query('select * from ads'));
     expect(fields.map((f) => f.name)).toEqual([
       'id', 'source_name', 'title', 'shop', 'category', 'link', 'price_minor', 'currency', 'monetisation', 'ships_to',
-      'media', 'ends_at', 'added_at',
+      'media', 'ends_at', 'added_at', 'channel', 'credit_url',
     ]);
   });
 
@@ -283,7 +261,7 @@ describe('the daily job', () => {
     const asked: string[] = [];
     const sources = [adapter(new Error('source is down'), 'broken'), adapter([lamp]), adapter([], 'off')].map((s) => ({
       ...s,
-      fetchAds: () => (asked.push(s.id), s.fetchAds()),
+      fetchAds: (log: (line: string) => void) => (asked.push(s.id), s.fetchAds(log)),
     }));
     const ok = await refreshAds(jobCall(db), () => {}, sources, async () => ({ finalHost: 'lamps.example', problem: null }));
     expect(ok).toBe(false);
