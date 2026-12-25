@@ -1,0 +1,75 @@
+<!doctype html><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0}
+body{width:1080px;height:1350px;overflow:hidden;background:#000;font-family:'Arial Black','Segoe UI Black',sans-serif;font-weight:900}
+.s{position:absolute;inset:0;overflow:hidden;display:none}
+.c{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center}
+.big{line-height:.86;letter-spacing:-.045em}
+.top{position:absolute;left:56px;top:56px;font:700 38px 'Segoe UI';padding:14px 28px;border-radius:99px;background:#000;color:#fff}
+#skip{position:absolute;right:0;bottom:120px;height:132px;padding:0 52px;display:flex;align-items:center;gap:22px;background:#000;color:#fff;font:700 56px 'Segoe UI';border:4px solid #fff;border-right:0;border-radius:24px 0 0 24px;white-space:nowrap;transform-origin:100% 50%}
+#cur{position:absolute;left:0;top:0;width:120px;filter:drop-shadow(0 8px 10px #0006)}
+#rip{position:absolute;width:260px;height:260px;margin:-130px;border-radius:50%;border:14px solid #fff;opacity:0}
+.rays{position:absolute;inset:-60%;background:repeating-conic-gradient(#0000 0 10deg,#ffffff38 10deg 20deg)}
+#phone{position:absolute;left:150px;top:-330px;width:780px;height:1652px;border:16px solid #000;border-radius:90px;overflow:hidden;background:#000;box-shadow:0 40px 90px #0007}
+#phone img{width:100%;height:100%;display:block;object-fit:cover}
+.cap{position:absolute;left:50%;top:70px;white-space:nowrap;background:#000;color:#fff;font-size:76px;letter-spacing:-.03em;line-height:1;padding:26px 44px 32px;border-radius:26px}
+.lab{position:absolute;left:50%;top:560px;width:940px;background:#fff;color:#000;border:12px solid #000;border-radius:44px;padding:34px 0 46px;text-align:center;box-shadow:0 30px 70px #0009}
+</style>
+<body><div id="stage"></div>
+<div id="skip"><span id="st"></span><svg id="si" width="46" height="46" viewBox="0 0 24 24" fill="#fff"><path d="M3 3v18l13-9zM18 3h4v18h-4z"/></svg></div>
+<div id="rip"></div>
+<svg id="cur" viewBox="0 0 24 24"><path d="M5 2v17l4.5-4 3 7 3.200-1.400-3-6.800H19z" fill="#fff" stroke="#000" stroke-width="1.300" stroke-linejoin="round"/></svg>
+<script>
+const Y='#FFD60A', FPS=30, stage=document.getElementById('stage'), $=q=>document.querySelector(q);
+const cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)), out=x=>1-(1-cl(x))**4, io=x=>(x=cl(x),x<.5?4*x**3:1-(2-2*x)**3/2);
+const back=x=>(x=cl(x),1+2.7*(x-1)**3+1.7*(x-1)**2);
+const word=(lines,size,col)=>`<div class="c big" style="color:${col}">${lines.map((l,i)=>`<div class="w" style="font-size:${size[i]??size[0]}px">${l}</div>`).join('')}</div>`;
+// start, end, background, html, top chip, per-frame extra
+const S=[
+ [0,2.5,Y,`<div class="rays"></div>`+word(['TRY TO','SKIP','THIS AD.'],[215,330,186],'#000'),'Your video starts after this ad'],
+ [2.5,4,'#FF2E4D',`<div class="rays"></div>`+word(['NICE','TRY.'],[320,345],'#fff'),'OK, after this ad'],
+ [4,5,'#2348FF',`<div class="rays"></div>`+word(['STILL','AN AD.'],[290,245],Y),'Nearly there'],
+ [5,5.5,'#00C46A',word(['AD, BUT','GREEN.'],[190,212],'#000'),'Ad 4 of 4'],
+ [5.5,6,'#FF7A00',`<div class="c big" style="color:#000;rotate:-90deg"><div class="w" style="font-size:205px;white-space:nowrap">SIDE-<br>WAYS AD.</div></div>`,'Ad 5 of 5'],
+ [6,6.5,'#fff',`<div class="c" style="color:#000"><div class="w" style="font-size:44px">small ad.</div></div>`,'Ad 6 of 6'],
+ [6.5,7,'#B026FF',`<div class="c big" style="color:#fff">${'<div class="w" style="font-size:210px;white-space:nowrap">AD AD AD AD</div>'.repeat(7)}</div>`,'Ad 7 of 7'],
+ [7,7.5,Y,word(['LAST','ONE.'],[330,330],'#000'),'Ad 8 of 8'],
+ [7.5,8,'#FF2E4D',word(['IT','WASN’T.'],[310,200],'#fff'),'Ad 9 of ∞'],
+ [8,11,'#000',`<div class="c" style="color:#fff"><div id="p1" style="font-size:104px;letter-spacing:-.03em">There is no video.</div></div><div class="c big" id="p2" style="color:${Y}"><div style="font-size:250px">It’s all</div><div style="font-size:330px">ads.</div></div>`],
+ [11,18.5,Y,`<div class="rays"></div><div id="phone"><img id="foot"></div><div class="cap" id="k0">An app of only ads.</div><div class="cap" id="k1" style="font-size:64px">Real products, real shops.</div><div class="cap" id="k2">And every ad admits it.</div><div class="lab" id="lab"><div style="font-size:128px;letter-spacing:-.04em;line-height:1.1">UNPAID AD</div><div style="font:600 54px 'Segoe UI'">Nobody paid us for this</div></div>`],
+ [18.5,22,'#000',`<div class="c" style="color:#fff;padding-bottom:150px"><div id="tile" style="width:330px;height:330px;border-radius:76px;background:${Y};color:#000;font-size:168px;display:grid;place-content:center;letter-spacing:-.04em">AD</div><div id="e1" style="font-size:170px;letter-spacing:-.045em;line-height:1.35">Adfeed</div><div id="e2" style="font:600 50px 'Segoe UI';color:#ddd">It’s all ads. We’re not hiding it.</div><div id="e3" style="margin-top:44px;background:${Y};color:#000;font-size:64px;letter-spacing:-.03em;padding:14px 40px 22px;border-radius:22px">adfeed.pages.dev</div></div>`]
+].map(([a,b,bg,html,top])=>{const e=document.createElement('div');e.className='s';e.style.background=bg;e.innerHTML=html+(top?`<div class="top">${top}</div>`:'');stage.append(e);return{a,b,e,top}});
+// [film second, script second]: puts every cut of the script on a beat of music.flac
+const BEATS=[[0,1],[1.75,2.5],[3.29,4],[4.07,5],[4.85,5.5],[5.64,6],[6.42,6.5],[6.81,7],[7.2,7.5],[7.98,8],[9.48,9.5],[11.1,11],[14.28,14],[16.26,16],[18.28,18.6],[19.28,19.45],[20.9,20.9],[21.95,21.85],[22.1,22]];
+const script=T=>{const i=Math.max(1,BEATS.findIndex(b=>b[0]>T)),[a,b]=BEATS.at(T>=22.1?-2:i-1),[c,d]=BEATS.at(T>=22.1?-1:i);return b+(T-a)*(d-b)/(c-a)};
+const CLIPS=[['cat',11.1,102],['mini',14.28,66],['lamp',16.26,75]], imgs={};
+const ready=Promise.all([document.fonts.ready,...CLIPS.flatMap(([n,,c])=>Array.from({length:c},(_,i)=>{const m=new Image;m.src=`frames/${n}${String(i+1).padStart(3,'0')}.jpg`;imgs[n+i]=m;return new Promise((ok,no)=>{m.onload=ok;m.onerror=()=>no(new Error(m.src))})}))]);
+const CLICKS=[2.35,3.85,4.85,5.35,5.85,6.35,6.85,7.35,7.85,21.85];
+function render(T){
+ const t=script(T);
+ S.forEach((s,i)=>{const p=i?out((t-s.a)/.22):1, on=t>=s.a&&t<s.b+.22;
+  s.e.style.display=on?'block':'none';
+  // each skip throws the next ad in from the right; the punchline is a hard cut to black
+  s.e.style.transform=[9].includes(i)||!i?'':i==10||i==11?'':`translateX(${(1-p)*1080}px)`;
+  if(i==10||i==11)s.e.style.clipPath=`circle(${io((t-s.a)/.35)*900}px at 540px 675px)`;
+  if(!on)return; const u=t-s.a, r=s.e.querySelector('.rays'); if(r)r.style.transform=`rotate(${t*14}deg)`;
+  if(i<9){s.e.querySelectorAll('.w').forEach((w,j)=>{const z=i?.7+.3*back((u-.05-j*.06)/.3):1;w.style.transform=`scale(${z*(1+u*.025)})`;
+   if(i==6)w.style.transform=`translateX(${(j%2?1:-1)*(u*260-60)}px)`;});}
+ });
+ const q=(id,u,f)=>{$(id).style.opacity=u>=0?1:0;f&&($(id).style.transform=f(u))};
+ q('#p1',t>=9.5?-1:t-8.35); q('#p2',t-9.5,u=>`scale(${(1.5-.5*out(u/.2))*(1+u*.02)})`);
+ const bob=Math.sin((t-11)*2)*6; $('#phone').style.transform=`translateY(${(1-back((t-11.05)/.5))*1500+bob}px) rotate(${-2+Math.sin(t)*.8}deg)`;
+ const c=CLIPS.findLast(c=>T>=c[1])??CLIPS[0]; const f=imgs[c[0]+cl(Math.floor((T-c[1])*FPS+.001),0,c[2]-1)]; if($('#foot').src!==f.src)$('#foot').replaceWith(Object.assign(f,{id:'foot'}));
+ [[11.3,14],[14,16],[16,18.8]].forEach(([a,b],i)=>{const u=t-a;$('#k'+i).style.opacity=t>=a&&t<b?1:0;$('#k'+i).style.transform=`translateX(-50%) rotate(${[-3,2,-2][i]}deg) scale(${back(u/.28)})`});
+ q('#lab',t-16.75,u=>`translateX(-50%) rotate(-4deg) scale(${back(u/.35)*(1+u*.015)})`);
+ const e=t-18.5; q('#tile',e-.15,u=>`scale(${back(u/.4)}) rotate(${(1-out(u/.5))*-25}deg)`);[['#e1',.4],['#e2',.65],['#e3',.95]].forEach(([id,d])=>q(id,e-d,u=>`translateY(${(1-out(u/.35))*60}px)`));
+ // skip button, cursor, click ripple
+ const ad=t<8, end=t>=20.9; $('#skip').style.display=ad||end?'flex':'none';
+ const n=t<.8?'Skip in 2':t<1.6?'Skip in 1':'Skip ad'; $('#st').textContent=end?'Skip ad':n; $('#si').style.display=n=='Skip ad'||end?'block':'none';
+ const k=CLICKS.find(k=>t>=k-.07&&t<k+.12), press=k?1-.12*Math.sin(Math.PI*cl((t-k+.07)/.19)):1, pop=t>=1.6&&t<1.9?1+.14*Math.sin(Math.PI*(t-1.6)/.3):1;
+ $('#skip').style.transform=`translateX(${end?(1-out((t-20.9)/.25))*460:0}px) scale(${press*pop})`;
+ const m=ad?io((t-1)/1.05):end?io((t-21)/.65):0, wob=ad&&t>2.5?Math.sin(t*9)*8:0;
+ $('#cur').style.display=ad||end?'block':'none'; $('#cur').style.transform=`translate(${(ad?330+610*m:1190-250*m)+wob}px,${(ad?1090+90*m:930+250*m)+wob/2}px) scale(${press})`;
+ const r=CLICKS.findLast(k=>t>=k), v=r===undefined?1:(t-r)/.3; $('#rip').style.cssText+=`;left:962px;top:1195px;opacity:${v<1?1-v:0};transform:scale(${.2+v})`;
+}
+</script>
