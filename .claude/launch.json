@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "adfeed",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["prototype/web-ad-feed/serve.py"],
+      "port": 8731
+    }
+  ]
+}
